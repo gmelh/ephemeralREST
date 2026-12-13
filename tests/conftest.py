@@ -24,6 +24,9 @@ os.environ.update({
     'CITIES_FOLDER':        os.path.join(_tmp, 'cities'),
     'EPHEMERAL_NO_ENV_FILE': '1',
     'RATE_LIMIT_ENABLED':   'false',
+    # Debug mode lets requests without a key through as a guest; a shell with FLASK_DEBUG=true
+    # set for development would otherwise fail the sign-in and admin-only tests
+    'FLASK_DEBUG':          'false',
 })
 os.makedirs(os.environ['CITIES_FOLDER'], exist_ok=True)
 
