@@ -472,7 +472,7 @@ The response is automatically saved and a UUID (`chart_id`) returned. You can re
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `chart_name` | string | Yes | A label for this chart — for your reference only |
-| `datetime` | string | Yes | The date and time of the event |
+| `datetime` | string | Yes | The date and time of the event. With a UTC offset (`1985-06-12T14:30:00+08:00`) it is used as given; without one it is local time at `location`, converted with the IANA time-zone database (historical daylight saving included). Before the place had standard time, its own local mean time is used (from its longitude), and the response's `location.time_note` says `local_mean_time`. A local time in the hour the clocks went back is read as standard time (`ambiguous_time`); one in the hour they skipped, with the offset from before the change (`nonexistent_time`). Give the offset to choose |
 | `location` | string | Yes | A place name, a Google place ID, or coordinates as `"lat, lon"` in decimal degrees, north and east positive (`"-31.95, 115.86"`). Coordinates are used as given, with or without Google — no lookup — and have no time zone, so give `datetime` with its UTC offset; one without is taken as UTC |
 | `house_system` | string | No | House system to use — see list above. Omit for no cusps |
 | `recalc` | boolean | No | If `true`, recalculates an existing chart in place |

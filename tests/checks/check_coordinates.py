@@ -23,3 +23,13 @@ assert j2['location']['formatted_address'] == '33.5000°S, 70.2500°W'
 assert client.post('/calculate', json={'chart_name': 'X', 'datetime': when, 'location': '95, 10', **OFF},
                    headers=H).status_code != 200
 print('naive time taken as UTC; out-of-range coordinates refused')
+# A local time before standard time: the place's own local mean time, said so in the response
+j3 = client.post('/calculate', json={'chart_name': 'Old', 'datetime': '1890-06-01 12:00:00', 'location': 'Perth',
+                                     **OFF}, headers=H).get_json()
+assert j3['datetime_utc'].startswith('1890-06-01T04:16:33'), j3['datetime_utc']
+assert j3['location']['time_note'] == 'local_mean_time' and j3['location']['daylight_saving'] is False
+j4 = client.post('/calculate', json={'chart_name': 'New', 'datetime': '1975-01-15 12:00:00', 'location': 'Perth',
+                                     **OFF}, headers=H).get_json()
+assert j4['datetime_utc'].startswith('1975-01-15T03:00:00') and j4['location']['daylight_saving'] is True
+assert j4['location']['time_note'] is None
+print('local mean time before 1895 and the 1974-75 daylight saving trial ok')

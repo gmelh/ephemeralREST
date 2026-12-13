@@ -494,3 +494,19 @@ def test_lunation_hours_after_the_reference_is_found(svc):
     assert got[0]['julian_day'] == pytest.approx(expected, abs=60 * SECOND)
     got, _ = svc.find_lunations(datetime(2026, 2, 24, 20), direction='previous', phases=['first_quarter'])
     assert got[0]['julian_day'] == pytest.approx(expected, abs=60 * SECOND)
+
+
+@pytest.mark.skipif(not glob.glob(os.path.join(SWEPH, 'sepl_*.se1')), reason='no Swiss Ephemeris files')
+def test_1800s_against_moshier_theory():
+    """DE421 starts in 1900. Before it, the Swiss Ephemeris files (from JPL) are checked against
+    Moshier's analytic theory, built into Swiss Ephemeris but worked out independently."""
+    import random
+    import swisseph as swe
+    swe.set_ephe_path(SWEPH)
+    rng = random.Random(3)
+    for _ in range(100):
+        when = 2378496.5 + rng.uniform(0, 100 * 365.25)             # 1800-1900
+        for body in range(10):
+            a = swe.calc_ut(when, body, swe.FLG_SWIEPH)[0][0]
+            b = swe.calc_ut(when, body, swe.FLG_MOSEPH)[0][0]
+            assert R.angle_diff(a, b) <= 5 * ARCSEC, (body, when)

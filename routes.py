@@ -36,7 +36,8 @@ Defines all endpoints and their handlers
 """
 import logging
 import pytz
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from flask import Blueprint, request, jsonify, g
 from validators import validate_request, CalculateSchema, AutocompleteSchema, ProgressionSchema, SolarReturnSchema, LunarReturnSchema, ApsideSchema, LunationSchema, NextApsideSchema, EphemerisSchema, EclipseSchema, RegisterSchema, AdminReviewSchema, SaveViewSchema, LoginSchema, Login2FASchema, SetPasswordSchema, SetupSchema, AccountChartSchema, RegisterCompleteSchema, LinkOriginsSchema, EmailDeliverySchema, AdminEmailDeliverySchema, AccountHomeSchema
 from output_config import OutputConfig
@@ -352,7 +353,9 @@ def calculate(validated_data):
             return _error(error, 400)
 
         # Convert to UTC
-        dt_utc, dt_local = _convert_to_utc(dt, location_info['timezone'])
+        dt_utc, dt_local, time_note = _convert_to_utc(
+            dt, location_info['timezone'], location_info.get('longitude'))
+        location_info['time_note'] = time_note
 
         # Compute DST for the chart's actual datetime using pytz.
         # This is always correct regardless of when the location was cached —
@@ -3571,15 +3574,39 @@ def _parse_datetime(datetime_str: str):
                 return None
 
 
-def _convert_to_utc(dt: datetime, timezone_str: str):
-    """Convert datetime to UTC and return both UTC and local versions"""
-    if dt.tzinfo is None:
-        local_tz = pytz.timezone(timezone_str)
-        dt_local  = local_tz.localize(dt)
-        dt_utc    = dt_local.astimezone(pytz.UTC)
-    else:
-        dt_utc    = dt.astimezone(pytz.UTC)
-        local_tz  = pytz.timezone(timezone_str)
-        dt_local  = dt_utc.astimezone(local_tz)
+def _convert_to_utc(dt: datetime, timezone_str: str, longitude: float = None):
+    """
+    Convert a datetime to UTC; return (UTC, local, note).
 
-    return dt_utc, dt_local
+    A datetime with an offset is used as it is. A local (naive) one is read in the place's
+    time zone with zoneinfo (the IANA database, historical daylight saving included). Not
+    pytz: pytz drops every change before 13 Dec 1901, so before then it gave local mean time
+    everywhere (London 1880 at -0:01 instead of GMT, Perth 1897 17 minutes out). Also:
+
+    - before the zone had standard time (LMT, local mean time), the offset is worked out from
+      the place's own longitude (4 minutes a degree, to the second): the database's LMT is
+      its principal city's (Perth's, New York's), so a birth elsewhere in the zone came out up
+      to half an hour wrong. note 'local_mean_time'.
+    - a clock time that happened twice, when the clocks went back, is taken as standard time
+      (note 'ambiguous_time'); one that never happened, when they went forward, is read with
+      the offset from before the change, as if the clocks hadn't changed yet (note
+      'nonexistent_time'). Give the datetime with its UTC offset to choose.
+    """
+    zone = ZoneInfo(timezone_str)
+    note = None
+    if dt.tzinfo is not None:
+        dt_utc = dt.astimezone(timezone.utc)
+        return dt_utc, dt_utc.astimezone(zone), note
+    first, second = dt.replace(tzinfo=zone, fold=0), dt.replace(tzinfo=zone, fold=1)
+    dt_local = first
+    if first.utcoffset() != second.utcoffset():
+        round_trip = first.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None)
+        if round_trip == dt:
+            note = 'ambiguous_time'
+            dt_local = second if not second.dst() else first   # the standard time reading
+        else:
+            note = 'nonexistent_time'                           # fold=0: the offset before
+    if dt_local.tzname() == 'LMT' and longitude is not None:
+        dt_local = dt.replace(tzinfo=timezone(timedelta(seconds=round(longitude * 240.0))))
+        note     = 'local_mean_time'
+    return dt_local.astimezone(timezone.utc), dt_local, note

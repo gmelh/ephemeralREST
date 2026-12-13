@@ -14,6 +14,7 @@ flask-limiter==3.5.0
 pyswisseph==2.10.3.2
 googlemaps==4.10.0
 pytz==2024.1
+tzdata==2026.6  # zoneinfo's IANA data where the system has none (slim images)
 python-dotenv==1.0.0
 marshmallow==3.20.1
 gunicorn==21.2.0
