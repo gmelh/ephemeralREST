@@ -617,13 +617,26 @@ Derived charts are charts calculated by modifying or relating to an existing nat
 
 Secondary progressions use the **day-for-a-year** method: each day after birth corresponds to one year of life. The progressed moment is `natal JD + (target JD − natal JD) / 365.24219`, so a chart progressed 60.69 years is calculated for 60.69 days after birth.
 
-> Before this was fixed, progressions (and solar arcs, which use the progressed Sun) were calculated for the target date itself, so they showed that day's sky. Derived charts saved the old way are recalculated the first time they're read through `GET /derived/{id}`, from their natal chart and target date, and saved in place. Results made the new way carry `"progression_method": "day_for_a_year"`.
+The planets are cast for that moment. The **angles and house cusps** are not cast for the sidereal time at that moment — it's a fraction of a day away from the birth time, and the Earth's turn in that fraction would swing the MC by up to a whole circle. Instead the natal ARMC (at the chart's location) is advanced by about a degree a year, by `angle_method`:
+
+| `angle_method` | The progressed MC's ARMC is the natal ARMC plus |
+|---|---|
+| `solar_arc_ra` (default) | the progressed Sun's arc in right ascension |
+| `naibod` | Naibod's rate, 0.98564733° a year |
+| `solar_arc_longitude` | the ARMC of the natal MC moved on by the Sun's arc in longitude |
+
+The ASC and cusps are cast for that ARMC at the chart's latitude.
+
+A target given as a date alone (`2026-03-21`) is 00:00 UT that day; give a time (`2026-03-21T12:00:00Z`) to progress to another moment.
+
+> Earlier versions got progressions wrong: first they were calculated for the target date itself, then (`"progression_method": "day_for_a_year"`) the progressed angles and cusps were cast for the sidereal time at the progressed moment, and solar arc house cusps were progressed cusps rather than natal cusps plus the arc. Derived charts saved those ways are recalculated the first time they're read through `GET /derived/{id}`, from their natal chart and target date, and saved in place. Results made the current way carry `"progression_method": "day_for_a_year_2"`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `progression_date` | string | Yes | The date to progress to |
 | `location` | string | No | Current location — affects progressed ASC/MC. Defaults to natal location |
 | `house_system` | string | No | House system for progressed angles |
+| `angle_method` | string | No | How the angles progress: `solar_arc_ra` (default), `naibod` or `solar_arc_longitude` |
 | `output` | object | No | Per-request output overrides |
 
 ```bash
@@ -658,6 +671,8 @@ curl -X POST https://api.yourdomain.com/chart/a3f2c1d4-.../progressions \
 #### `POST /chart/<chart_id>/solar-arc`
 
 Solar arc directions apply a uniform arc to all natal positions. The arc is the difference between the progressed Sun's longitude and the natal Sun's longitude, calculated using the secondary progression method.
+
+Every natal point moves by the arc in longitude: planets, nodes, the ASC and MC, and every house cusp, the vertex and the east point (the natal ones, cast at `location`, plus the arc). Each directed planet keeps its natal ecliptic latitude, and its right ascension and declination are worked out for its directed longitude, at the natal obliquity. For a date before birth the arc is negative.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -696,7 +711,7 @@ The `solar_arc_geo` and `solar_arc_helio` values are the arcs applied — approx
 
 #### `POST /chart/<chart_id>/solar-return`
 
-Finds the exact moment the Sun returns to its natal longitude in a given year, using Newton's method for precision to within a few seconds. Calculates a full chart for that moment.
+Finds the exact moment the Sun returns to its natal longitude in a given year, using Newton's method for precision to within a few seconds. Calculates a full chart for that moment. The return for a year is the one at that year's birthday, which can fall the day before it — in the previous calendar year for a 1 January birthday.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

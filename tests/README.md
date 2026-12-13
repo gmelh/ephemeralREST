@@ -204,6 +204,20 @@ A shorter install address (like MailStudio's `get.mailstudio.email`) can serve
 `install/install.sh` the same way — see MailStudio's `install/hosting/` for the `.htaccess`
 files.
 
+### Calculation tests
+
+`tests/test_calculations.py` checks every calculation against values that don't come from
+Swiss Ephemeris: NASA JPL's DE421 ephemeris (through Skyfield), house cusps and progressed
+angles worked out from first principles in `tests/reference.py`, and NASA's eclipse tables.
+
+```sh
+pip install skyfield skyfield-data
+TEST_SWEPH_PATH=/path/to/sweph python -m pytest -q tests/test_calculations.py
+```
+
+`TEST_SWEPH_PATH` is a folder with `sepl_18.se1`, `semo_18.se1` and `seas_18.se1`; without it
+the built-in Moshier ephemeris is used and the asteroid check is skipped. CI downloads them.
+
 ### Testing the installer on a real server
 
 `install/server-test.sh` runs the real installer against a real Docker and the shared Caddy: a

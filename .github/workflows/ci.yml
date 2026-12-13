@@ -18,8 +18,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt pytest
+      # skyfield + skyfield-data (NASA JPL DE421): the independent reference for tests/test_calculations.py
+      - run: pip install -r requirements.txt pytest skyfield skyfield-data
+      - name: Swiss Ephemeris files for the calculation tests
+        run: |
+          mkdir -p /tmp/sweph
+          for f in sepl_18.se1 semo_18.se1 seas_18.se1; do
+            curl -fsSL -o "/tmp/sweph/$f" "https://raw.githubusercontent.com/aloistr/swisseph/master/ephe/$f"
+          done
       - run: python -m pytest -q tests
+        env:
+          TEST_SWEPH_PATH: /tmp/sweph
 
   web:
     runs-on: ubuntu-latest

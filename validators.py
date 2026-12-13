@@ -204,6 +204,16 @@ class ProgressionSchema(Schema):
         allow_none=True
     )
     output = fields.Nested(OutputSchema, load_default=None)
+    # Progressions only: how the progressed MC, ASC and cusps move (solar arc directions
+    # add the solar arc to every natal point, angles included)
+    angle_method = fields.Str(
+        load_default=None,
+        validate=validate.OneOf(
+            ['solar_arc_ra', 'naibod', 'solar_arc_longitude'],
+            error="Invalid angle_method. Valid options: solar_arc_ra, naibod, solar_arc_longitude"
+        ),
+        allow_none=True
+    )
 
 
 

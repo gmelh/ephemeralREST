@@ -34,7 +34,9 @@
 Astronomical calculations module
 Handles Swiss Ephemeris calculations for planetary positions
 """
+import calendar
 import logging
+import math
 import threading
 import pytz
 import swisseph as swe
@@ -164,7 +166,9 @@ class AstronomyService:
             observer_lat: float = None,
             observer_lon: float = None,
             house_system: str = None,
-            output_config: dict = None
+            output_config: dict = None,
+            jd: float = None,
+            armc: float = None
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
         Calculate planetary positions using Swiss Ephemeris.
@@ -175,6 +179,9 @@ class AstronomyService:
             observer_lon:  Observer longitude (optional)
             house_system:  House system name (optional)
             output_config: Merged output config dict from OutputConfig.merge()
+            jd:            Julian day (UT) to use instead of dt_utc, at full precision
+            armc:          ARMC to cast the houses, ASC and MC for, instead of the one at the
+                           moment (progressed angles)
 
         Returns:
             Tuple of (result_dict, error_message)
@@ -194,12 +201,13 @@ class AstronomyService:
 
         try:
             # Julian day
-            jd = swe.julday(
-                dt_utc.year,
-                dt_utc.month,
-                dt_utc.day,
-                dt_utc.hour + dt_utc.minute / 60.0 + dt_utc.second / 3600.0
-            )
+            if jd is None:
+                jd = swe.julday(
+                    dt_utc.year,
+                    dt_utc.month,
+                    dt_utc.day,
+                    dt_utc.hour + dt_utc.minute / 60.0 + dt_utc.second / 3600.0
+                )
 
             if observer_lat is not None and observer_lon is not None:
                 swe.set_topo(observer_lon, observer_lat, 0)
@@ -255,8 +263,10 @@ class AstronomyService:
             if observer_lat is not None and observer_lon is not None:
                 if house_system is not None:
                     house_cusps, ascmc = self._calculate_houses(
-                        jd, observer_lat, observer_lon, house_system, angles_cfg
+                        jd, observer_lat, observer_lon, house_system, angles_cfg, armc=armc
                     )
+                elif armc is not None:
+                    _, ascmc = swe.houses_armc(armc, observer_lat, self._true_obliquity(jd), b'P')
                 else:
                     # No house system — ASC/MC only via Placidus
                     _, ascmc = swe.houses_ex(jd, observer_lat, observer_lon, b'P')
@@ -416,7 +426,8 @@ class AstronomyService:
             observer_lat: float,
             observer_lon: float,
             house_system: str,
-            angles_cfg: dict = None
+            angles_cfg: dict = None,
+            armc: float = None
     ) -> Tuple[Dict[str, Any], tuple]:
         """
         Calculate house cusps for the given house system.
@@ -427,6 +438,8 @@ class AstronomyService:
             observer_lon: Observer longitude
             house_system: House system name
             angles_cfg:   Angles section of output config
+            armc:         Cast the houses for this ARMC instead of the one at jd and
+                          observer_lon (progressed houses); jd still gives the obliquity
 
         Returns:
             Tuple of (house_cusps_dict, ascmc_tuple)
@@ -435,7 +448,10 @@ class AstronomyService:
             angles_cfg = {}
 
         system_code = self.HOUSE_SYSTEMS.get(house_system, b'P')
-        houses, ascmc = swe.houses_ex(jd, observer_lat, observer_lon, system_code)
+        if armc is None:
+            houses, ascmc = swe.houses_ex(jd, observer_lat, observer_lon, system_code)
+        else:
+            houses, ascmc = swe.houses_armc(armc % 360.0, observer_lat, self._true_obliquity(jd), system_code)
 
         cusp_count = 36 if house_system == 'gauquelin' else 12
 
@@ -490,9 +506,47 @@ class AstronomyService:
 
     # Day for a year: each tropical year of life after birth is one day after birth.
     TROPICAL_YEAR_DAYS = 365.24219
-    # Marks progressed and solar arc results made this way. Derived charts saved before it
-    # (made with natal JD + calendar days, which gave the target date's sky) are recalculated.
-    PROGRESSION_METHOD = 'day_for_a_year'
+    # Naibod's rate: the Sun's mean motion in a day, in degrees.
+    NAIBOD_RATE = 0.98564733
+    # Marks progressed and solar arc results made this way. Derived charts saved before it are
+    # recalculated when read: day_for_a_year (Dec 2026) cast the progressed houses, ASC and MC
+    # for the sidereal time at the progressed moment, which turned them by the fraction of a
+    # day as well (up to a whole turn), and its solar arc house cusps were those progressions,
+    # not natal cusps plus the arc; before it, the target date's sky was used.
+    PROGRESSION_METHOD = 'day_for_a_year_2'
+
+    # How progressed angles (MC, ASC, house cusps) move. The MC's ARMC advances by:
+    PROGRESSED_ANGLE_METHODS = (
+        'solar_arc_ra',         # the progressed Sun's arc in right ascension (default)
+        'naibod',               # the Sun's mean motion, 0.98564733° a year, in right ascension
+        'solar_arc_longitude',  # the MC moves by the Sun's arc in longitude; ARMC from that MC
+    )
+    DEFAULT_PROGRESSED_ANGLE_METHOD = 'solar_arc_ra'
+
+    @staticmethod
+    def _true_obliquity(jd: float) -> float:
+        """The true obliquity of the ecliptic at a moment (Julian day, UT), in degrees."""
+        nut, _ = swe.calc_ut(jd, swe.ECL_NUT, 0)
+        return nut[0]
+
+    @staticmethod
+    def _signed_arc(degrees: float) -> float:
+        """An arc in degrees as -180..180, so a date before birth gives a negative arc."""
+        return (degrees + 180.0) % 360.0 - 180.0
+
+    @staticmethod
+    def _ecliptic_to_ra(longitude: float, eps: float) -> float:
+        """Right ascension of a point on the ecliptic (latitude 0), in degrees."""
+        lon, e = math.radians(longitude), math.radians(eps)
+        return math.degrees(math.atan2(math.sin(lon) * math.cos(e), math.cos(lon))) % 360.0
+
+    @staticmethod
+    def _julian_day(dt: datetime) -> float:
+        """Julian day (UT) of a naive UTC datetime, or an aware one in any zone."""
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(pytz.UTC).replace(tzinfo=None)
+        return swe.julday(dt.year, dt.month, dt.day,
+                          dt.hour + dt.minute / 60.0 + dt.second / 3600.0 + dt.microsecond / 3.6e9)
 
     def _progressed_moment(self, natal_jd: float, progression_date: datetime) -> Tuple[float, float, int]:
         """
@@ -501,17 +555,52 @@ class AstronomyService:
         Returns (progressed_jd, years_elapsed, days_elapsed): the Julian day (UT) of the
         progressed chart, the years of life from birth to the target, and the calendar days
         between the natal date and the target date (kept for clients that show it).
+        A target given as a date alone is that date at 00:00 UT.
         """
+        target_jd = self._julian_day(progression_date)
+        years_elapsed = (target_jd - natal_jd) / self.TROPICAL_YEAR_DAYS
         if progression_date.tzinfo is not None:
             progression_date = progression_date.astimezone(pytz.UTC).replace(tzinfo=None)
-        target_jd = swe.julday(
-            progression_date.year, progression_date.month, progression_date.day,
-            progression_date.hour + progression_date.minute / 60.0 + progression_date.second / 3600.0
-        )
-        years_elapsed = (target_jd - natal_jd) / self.TROPICAL_YEAR_DAYS
         natal_y, natal_m, natal_d, _ = swe.revjul(natal_jd)
         days_elapsed = (progression_date.date() - datetime(natal_y, natal_m, natal_d).date()).days
         return natal_jd + years_elapsed, years_elapsed, days_elapsed
+
+    def _progressed_armc(
+            self,
+            natal_jd: float,
+            progressed_jd: float,
+            years_elapsed: float,
+            observer_lon: float,
+            method: str
+    ) -> float:
+        """
+        The ARMC (sidereal time at the place, in degrees) for progressed angles.
+
+        Casting houses for the sidereal time at the progressed moment itself is wrong: that
+        moment is a fraction of a day away from the birth time, so the Earth's turn in that
+        fraction swings the MC as well. Each method below starts from the natal ARMC at the
+        observer's longitude and advances it by about a degree a year.
+        """
+        natal_armc = (swe.sidtime(natal_jd) * 15.0 + observer_lon) % 360.0
+        if method == 'naibod':
+            return (natal_armc + years_elapsed * self.NAIBOD_RATE) % 360.0
+
+        natal_sun, _ = swe.calc_ut(natal_jd, swe.SUN, swe.FLG_SWIEPH)
+        prog_sun,  _ = swe.calc_ut(progressed_jd, swe.SUN, swe.FLG_SWIEPH)
+
+        if method == 'solar_arc_longitude':
+            arc = self._signed_arc(prog_sun[0] - natal_sun[0])
+            eps = self._true_obliquity(natal_jd)
+            natal_mc = math.degrees(math.atan2(
+                math.sin(math.radians(natal_armc)),
+                math.cos(math.radians(natal_armc)) * math.cos(math.radians(eps))
+            )) % 360.0
+            return self._ecliptic_to_ra(natal_mc + arc, eps)
+
+        # solar_arc_ra: the arc of the Sun in right ascension
+        natal_ra, _ = swe.calc_ut(natal_jd, swe.SUN, swe.FLG_SWIEPH | swe.FLG_EQUATORIAL)
+        prog_ra,  _ = swe.calc_ut(progressed_jd, swe.SUN, swe.FLG_SWIEPH | swe.FLG_EQUATORIAL)
+        return (natal_armc + self._signed_arc(prog_ra[0] - natal_ra[0])) % 360.0
 
     def calculate_secondary_progressions(
             self,
@@ -520,39 +609,41 @@ class AstronomyService:
             observer_lat: float = None,
             observer_lon: float = None,
             house_system: str = None,
-            output_config: dict = None
+            output_config: dict = None,
+            angle_method: str = None
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
         Calculate secondary progressions using the day-for-a-year method.
 
         Each day after birth corresponds to one year of life:
         progressed JD = natal JD + (target JD - natal JD) / 365.24219.
+        Planets are cast for that moment. The angles and house cusps are cast for the
+        natal ARMC advanced by angle_method (see PROGRESSED_ANGLE_METHODS).
 
         Args:
             natal_dt_utc:     Natal datetime in UTC
-            progression_date: The date to progress to (time is set to noon UT)
+            progression_date: The moment to progress to (a date alone is 00:00 UT)
             observer_lat:     Observer latitude for progressed ASC/MC
             observer_lon:     Observer longitude for progressed ASC/MC
             house_system:     House system for progressed cusps
             output_config:    Merged output config dict
+            angle_method:     How the angles progress; default solar_arc_ra
 
         Returns:
             Tuple of (result_dict, error_message)
             result_dict keys: planetary_positions (geocentric, heliocentric), house_cusps,
-                              progressed_jd, natal_jd, days_elapsed
+                              progressed_jd, natal_jd, days_elapsed, years_elapsed,
+                              angle_method
         """
         if output_config is None:
             from output_config import OutputConfig
             output_config = OutputConfig.as_dict()
+        angle_method = angle_method or self.DEFAULT_PROGRESSED_ANGLE_METHOD
+        if angle_method not in self.PROGRESSED_ANGLE_METHODS:
+            return None, f"Invalid angle_method. Valid options: {', '.join(self.PROGRESSED_ANGLE_METHODS)}"
 
         try:
-            # Natal Julian day
-            natal_jd = swe.julday(
-                natal_dt_utc.year,
-                natal_dt_utc.month,
-                natal_dt_utc.day,
-                natal_dt_utc.hour + natal_dt_utc.minute / 60.0 + natal_dt_utc.second / 3600.0
-            )
+            natal_jd = self._julian_day(natal_dt_utc)
 
             # Progressed Julian day: day for a year
             progressed_jd, years_elapsed, days_elapsed = self._progressed_moment(natal_jd, progression_date)
@@ -563,21 +654,20 @@ class AstronomyService:
                 f"years={years_elapsed:.4f}, progressed_jd={progressed_jd:.4f}"
             )
 
-            # Calculate positions at progressed JD — same flow as natal
-            # Convert progressed JD back to a naive UTC datetime for calculation
-            prog_year, prog_month, prog_day, prog_hour = swe.revjul(progressed_jd)
-            prog_hour_int = int(prog_hour)
-            prog_min_int  = int((prog_hour - prog_hour_int) * 60)
-            prog_sec_int  = int(((prog_hour - prog_hour_int) * 60 - prog_min_int) * 60)
-            progressed_dt = datetime(prog_year, prog_month, prog_day,
-                                     prog_hour_int, prog_min_int, prog_sec_int)
+            armc = None
+            if observer_lat is not None and observer_lon is not None:
+                armc = self._progressed_armc(natal_jd, progressed_jd, years_elapsed,
+                                             observer_lon, angle_method)
 
+            # The progressed moment at full precision; the datetime is only nominal
             result, error = self.calculate_planetary_positions(
-                progressed_dt,
+                self._jd_to_datetime(progressed_jd),
                 observer_lat,
                 observer_lon,
                 house_system=house_system,
-                output_config=output_config
+                output_config=output_config,
+                jd=progressed_jd,
+                armc=armc
             )
 
             if error:
@@ -589,6 +679,7 @@ class AstronomyService:
             result['years_elapsed']       = years_elapsed
             result['method']              = 'secondary_progressions'
             result['progression_method']  = self.PROGRESSION_METHOD
+            result['angle_method']        = angle_method if armc is not None else None
             result['observer']            = (
                 {'latitude': observer_lat, 'longitude': observer_lon}
                 if observer_lat is not None and observer_lon is not None else None
@@ -618,7 +709,10 @@ class AstronomyService:
         Calculate solar arc directions.
 
         Solar arc = progressed Sun longitude - natal Sun longitude.
-        Every natal planet is advanced by this same arc.
+        Every natal point is advanced by this same arc in longitude: planets, nodes, ASC,
+        MC, and every house cusp, vertex and east point.
+        Right ascension and declination are worked out for each directed longitude
+        (keeping the natal ecliptic latitude), at the natal obliquity.
 
         For heliocentric: arc = progressed Earth longitude - natal Earth longitude.
 
@@ -628,7 +722,7 @@ class AstronomyService:
         Args:
             natal_positions:  The natal chart_data dict (geocentric/heliocentric)
             natal_dt_utc:     Natal datetime in UTC
-            progression_date: The date to direct to (time set to noon UT)
+            progression_date: The moment to direct to (a date alone is 00:00 UT)
             observer_lat:     Observer latitude for directed ASC/MC
             observer_lon:     Observer longitude for directed ASC/MC
             house_system:     House system for directed cusps
@@ -650,13 +744,8 @@ class AstronomyService:
         angles_cfg = cfg.get('angles', {})
 
         try:
-            # Julian days
-            natal_jd = swe.julday(
-                natal_dt_utc.year,
-                natal_dt_utc.month,
-                natal_dt_utc.day,
-                natal_dt_utc.hour + natal_dt_utc.minute / 60.0 + natal_dt_utc.second / 3600.0
-            )
+            natal_jd = self._julian_day(natal_dt_utc)
+            natal_eps = self._true_obliquity(natal_jd)
 
             # The progressed moment: day for a year, as for secondary progressions
             progressed_jd, years_elapsed, days_elapsed = self._progressed_moment(natal_jd, progression_date)
@@ -664,55 +753,55 @@ class AstronomyService:
             # --- Geocentric solar arc ---
             geo_arc = None
             directed_geo = {}
+            directed_cusps = None
 
             if cfg.get('geocentric', True):
                 natal_geo = natal_positions.get('geocentric', {})
 
-                # Progressed Sun position
-                prog_sun, _ = swe.calc_ut(progressed_jd, swe.SUN, swe.FLG_SWIEPH)
-                prog_sun_lon = prog_sun[0]
+                # The arc from the Sun itself, so it's right whatever the stored chart holds
+                natal_sun, _ = swe.calc_ut(natal_jd, swe.SUN, swe.FLG_SWIEPH)
+                prog_sun,  _ = swe.calc_ut(progressed_jd, swe.SUN, swe.FLG_SWIEPH)
+                geo_arc = self._signed_arc(prog_sun[0] - natal_sun[0])
 
-                natal_sun = natal_geo.get('sun', {})
-                if natal_sun:
-                    natal_sun_lon = natal_sun['longitude']
-                    geo_arc = (prog_sun_lon - natal_sun_lon) % 360.0
+                logger.info(
+                    f"Solar arc (geo): natal Sun={natal_sun[0]:.4f}, "
+                    f"progressed Sun={prog_sun[0]:.4f}, arc={geo_arc:.4f}"
+                )
 
-                    logger.info(
-                        f"Solar arc (geo): natal Sun={natal_sun_lon:.4f}, "
-                        f"progressed Sun={prog_sun_lon:.4f}, arc={geo_arc:.4f}"
-                    )
-
-                    # Apply arc to every natal geocentric position
-                    for body_name, natal_pos in natal_geo.items():
-                        if natal_pos is None:
-                            directed_geo[body_name] = None
-                            continue
-                        if body_name in ('asc', 'mc'):
-                            # Apply arc to angles
-                            directed_lon = (natal_pos['longitude'] + geo_arc) % 360.0
-                            directed_geo[body_name] = self._angle_position(directed_lon)
-                        else:
-                            directed_lon = (natal_pos['longitude'] + geo_arc) % 360.0
-                            directed_geo[body_name] = self._directed_position(
-                                directed_lon, natal_pos, geo_arc, output_config=cfg
-                            )
-
-                    # Directed house cusps
-                    if house_system and observer_lat is not None and observer_lon is not None:
-                        # Use progressed ARMC-based cusps where possible,
-                        # or simply apply arc to natal cusps
-                        directed_cusps, ascmc = self._calculate_houses(
-                            progressed_jd, observer_lat, observer_lon,
-                            house_system, angles_cfg
-                        )
-                        directed_cusps['system'] = house_system
-                    elif observer_lat is not None and observer_lon is not None:
-                        _, ascmc = swe.houses_ex(progressed_jd, observer_lat, observer_lon, b'P')
-                        directed_cusps = None
-                        directed_geo['asc'] = self._angle_position(ascmc[0])
-                        directed_geo['mc']  = self._angle_position(ascmc[1])
+                # Apply arc to every natal geocentric position
+                for body_name, natal_pos in natal_geo.items():
+                    if natal_pos is None:
+                        directed_geo[body_name] = None
+                        continue
+                    directed_lon = (natal_pos['longitude'] + geo_arc) % 360.0
+                    if body_name in ('asc', 'mc'):
+                        directed_geo[body_name] = self._angle_position(directed_lon)
                     else:
-                        directed_cusps = None
+                        directed_geo[body_name] = self._directed_position(
+                            directed_lon, natal_pos, geo_arc, output_config=cfg, eps=natal_eps
+                        )
+
+                # Directed angles and house cusps: the natal ones at the observer, plus the arc
+                if observer_lat is not None and observer_lon is not None:
+                    if house_system:
+                        natal_cusps, ascmc = self._calculate_houses(
+                            natal_jd, observer_lat, observer_lon, house_system, angles_cfg
+                        )
+                        directed_cusps = dict(natal_cusps)
+                        directed_cusps['cusps'] = {
+                            k: (v + geo_arc) % 360.0 for k, v in natal_cusps['cusps'].items()
+                        }
+                        for key in ('asc', 'mc', 'vertex', 'east_point'):
+                            if key in natal_cusps:
+                                directed_cusps[key] = (natal_cusps[key] + geo_arc) % 360.0
+                        if 'armc' in natal_cusps:
+                            directed_cusps['armc'] = self._ecliptic_to_ra(directed_cusps['mc'], natal_eps)
+                    else:
+                        _, ascmc = swe.houses_ex(natal_jd, observer_lat, observer_lon, b'P')
+                    if angles_cfg.get('asc', True):
+                        directed_geo['asc'] = self._angle_position((ascmc[0] + geo_arc) % 360.0)
+                    if angles_cfg.get('mc', True):
+                        directed_geo['mc'] = self._angle_position((ascmc[1] + geo_arc) % 360.0)
 
             # --- Heliocentric solar arc ---
             helio_arc = None
@@ -722,29 +811,23 @@ class AstronomyService:
                 natal_helio = natal_positions.get('heliocentric', {})
 
                 # Progressed Earth position (helio equivalent of Sun)
-                prog_earth, _ = swe.calc_ut(
-                    progressed_jd, swe.EARTH, swe.FLG_SWIEPH | swe.FLG_HELCTR
+                natal_earth, _ = swe.calc_ut(natal_jd, swe.EARTH, swe.FLG_SWIEPH | swe.FLG_HELCTR)
+                prog_earth,  _ = swe.calc_ut(progressed_jd, swe.EARTH, swe.FLG_SWIEPH | swe.FLG_HELCTR)
+                helio_arc = self._signed_arc(prog_earth[0] - natal_earth[0])
+
+                logger.info(
+                    f"Solar arc (helio): natal Earth={natal_earth[0]:.4f}, "
+                    f"progressed Earth={prog_earth[0]:.4f}, arc={helio_arc:.4f}"
                 )
-                prog_earth_lon = prog_earth[0]
 
-                natal_earth = natal_helio.get('earth', {})
-                if natal_earth:
-                    natal_earth_lon = natal_earth['longitude']
-                    helio_arc = (prog_earth_lon - natal_earth_lon) % 360.0
-
-                    logger.info(
-                        f"Solar arc (helio): natal Earth={natal_earth_lon:.4f}, "
-                        f"progressed Earth={prog_earth_lon:.4f}, arc={helio_arc:.4f}"
+                for body_name, natal_pos in natal_helio.items():
+                    if natal_pos is None:
+                        directed_helio[body_name] = None
+                        continue
+                    directed_lon = (natal_pos['longitude'] + helio_arc) % 360.0
+                    directed_helio[body_name] = self._directed_position(
+                        directed_lon, natal_pos, helio_arc, output_config=cfg, eps=natal_eps
                     )
-
-                    for body_name, natal_pos in natal_helio.items():
-                        if natal_pos is None:
-                            directed_helio[body_name] = None
-                            continue
-                        directed_lon = (natal_pos['longitude'] + helio_arc) % 360.0
-                        directed_helio[body_name] = self._directed_position(
-                            directed_lon, natal_pos, helio_arc, output_config=cfg
-                        )
 
             # Nest directed positions under 'planetary_positions', matching the
             # shape returned by calculate_planetary_positions / secondary
@@ -767,7 +850,7 @@ class AstronomyService:
                 'progression_method':   self.PROGRESSION_METHOD,
                 'observer':             ({'latitude': observer_lat, 'longitude': observer_lon}
                                          if observer_lat is not None and observer_lon is not None else None),
-                'house_cusps':          directed_cusps if cfg.get('geocentric', True) else None,
+                'house_cusps':          directed_cusps,
                 'planetary_positions':  planetary_positions,
                 # Directed positions are natal positions plus the arc, so the natal moment's.
                 'ayanamsa':             self.ayanamsas(natal_jd),
@@ -784,18 +867,21 @@ class AstronomyService:
             directed_longitude: float,
             natal_pos: Dict[str, Any],
             arc: float,
-            output_config: dict = None
+            output_config: dict = None,
+            eps: float = None
     ) -> Dict[str, Any]:
         """
         Build a position dict for a solar arc directed planet.
-        Longitude is advanced by the arc; all other values carry forward
-        from the natal position since arc direction only moves longitude.
+        Longitude is advanced by the arc and latitude and distance carry forward from the
+        natal position. Right ascension and declination are those of the directed longitude
+        with the natal latitude, at obliquity eps (the natal one).
         Field inclusion is controlled by output_config — matches /calculate output.
         Speed and retrograde are always None for directed positions.
         """
         if output_config is None:
             output_config = {}
 
+        latitude = natal_pos.get('latitude') or 0.0
         pos = {
             'longitude':   directed_longitude,
             'latitude':    natal_pos.get('latitude'),
@@ -810,11 +896,13 @@ class AstronomyService:
         if output_config.get('retrograde', True):
             pos['retrograde'] = None
 
-        # Equatorial — carry natal values forward only if enabled in config
+        ra = dec = None
+        if eps is not None and natal_pos.get('declination') is not None:
+            ra, dec, _ = swe.cotrans((directed_longitude, latitude, 1.0), -eps)
         if output_config.get('right_ascension', True):
-            pos['right_ascension'] = natal_pos.get('right_ascension')
+            pos['right_ascension'] = ra
         if output_config.get('declination', True):
-            pos['declination'] = natal_pos.get('declination')
+            pos['declination'] = dec
         if output_config.get('declination_speed', True):
             pos['declination_speed'] = None  # not meaningful for directed positions
 
@@ -870,7 +958,8 @@ class AstronomyService:
 
             # Find return JD using Newton's method
             return_jd, error = self._find_return_jd(
-                natal_sun_lon, swe.SUN, return_year, heliocentric=False
+                natal_sun_lon, swe.SUN, return_year, heliocentric=False,
+                anniversary=(natal_dt_utc.month, natal_dt_utc.day)
             )
             if error:
                 return None, error
@@ -1001,13 +1090,18 @@ class AstronomyService:
             month: int = None,
             heliocentric: bool = False,
             max_iterations: int = 50,
-            tolerance: float = 0.000001
+            tolerance: float = 0.000001,
+            anniversary: Tuple[int, int] = None
     ) -> Tuple[Optional[float], Optional[str]]:
         """
         Find the exact Julian day when a planet reaches target_longitude
         in the given year (and optionally month) using Newton's method.
 
-        For solar returns: searches the full year starting Jan 1.
+        For solar returns: searches the days around the birthday (anniversary, the natal
+                           UTC month and day) in the given year, so the return is the one
+                           for that year's birthday even when it falls the day before, in
+                           the year before (a 1 January birthday). Without an anniversary,
+                           the first crossing from 1 January.
         For lunar returns: searches a 30-day window starting from the
                            1st of the given month.
 
@@ -1034,6 +1128,13 @@ class AstronomyService:
         if month:
             start_jd = swe.julday(year, month, 1, 0.0)
             search_days = 32  # slightly over a month
+        elif anniversary:
+            a_month, a_day = anniversary
+            if a_month == 2 and a_day == 29 and not calendar.isleap(year):
+                a_day = 28
+            # The Sun is back within about a day of the birthday: search 4 days either side
+            start_jd = swe.julday(year, a_month, a_day, 0.0) - 4.0
+            search_days = 9
         else:
             start_jd = swe.julday(year, 1, 1, 0.0)
             search_days = 370  # slightly over a year
@@ -1041,7 +1142,7 @@ class AstronomyService:
         try:
             # Scan forward in coarse steps to find a bracket
             # where the planet crosses the target longitude
-            step = 1.0 if planet_id == swe.MOON else 5.0
+            step = 1.0 if (planet_id == swe.MOON or anniversary) else 5.0
             jd   = start_jd
             prev_lon = None
             bracket_jd = None
@@ -1182,18 +1283,21 @@ class AstronomyService:
             lunar_apsides = {}
 
             if _include('moon'):
-                # Perigee and apogee (osculating)
-                _, aps_osc, _, _ = swe.nod_aps_ut(jd, swe.MOON, swe.FLG_SWIEPH, 1)
+                # Perigee and apogee of the osculating orbit. nod_aps_ut returns
+                # (ascending node, descending node, perigee, apogee), each
+                # (longitude, latitude, distance, speeds...). pyswisseph's argument
+                # order is (jd, body, method, flags).
+                _, _, peri, aphe = swe.nod_aps_ut(jd, swe.MOON, swe.NODBIT_OSCU, swe.FLG_SWIEPH)
 
                 lunar_apsides['perigee'] = {
-                    'longitude': aps_osc[0],   # periapsis
-                    'latitude':  0.0,
-                    'distance_au': aps_osc[2] if len(aps_osc) > 2 else None,
+                    'longitude':   peri[0],
+                    'latitude':    peri[1],
+                    'distance_au': peri[2],
                 }
                 lunar_apsides['apogee'] = {
-                    'longitude': aps_osc[1],   # apoapsis
-                    'latitude':  0.0,
-                    'distance_au': aps_osc[3] if len(aps_osc) > 3 else None,
+                    'longitude':   aphe[0],
+                    'latitude':    aphe[1],
+                    'distance_au': aphe[2],
                 }
 
             # Mean Lilith
@@ -1218,7 +1322,8 @@ class AstronomyService:
 
             # ------------------------------------------------------------------
             # Planetary apsides — perihelion and aphelion via nod_aps_ut()
-            # Uses osculating method (method=1) for all planets
+            # Osculating orbits about the solar system barycentre (NODBIT_OSCU_BAR): about
+            # the Sun, the outer planets' orbits are pulled about by the Sun's own motion.
             # ------------------------------------------------------------------
             planetary_apsides = {}
 
@@ -1243,17 +1348,19 @@ class AstronomyService:
                         continue
 
                 try:
-                    _, aps, _, _ = swe.nod_aps_ut(
-                        jd, planet_id, swe.FLG_SWIEPH | swe.FLG_HELCTR, 1
+                    _, _, peri, aphe = swe.nod_aps_ut(
+                        jd, planet_id, swe.NODBIT_OSCU_BAR, swe.FLG_SWIEPH | swe.FLG_HELCTR
                     )
                     planetary_apsides[planet_name] = {
                         'perihelion': {
-                            'longitude':   aps[0],
-                            'distance_au': aps[2] if len(aps) > 2 else None,
+                            'longitude':   peri[0],
+                            'latitude':    peri[1],
+                            'distance_au': peri[2],
                         },
                         'aphelion': {
-                            'longitude':   aps[1],
-                            'distance_au': aps[3] if len(aps) > 3 else None,
+                            'longitude':   aphe[0],
+                            'latitude':    aphe[1],
+                            'distance_au': aphe[2],
                         },
                     }
                 except Exception as e:
@@ -1431,7 +1538,10 @@ class AstronomyService:
         Moon moves ~12°/day relative to Sun so a 6-day step covers ~72°.
         """
         step = 6.0 if forward else -6.0
-        jd   = ref_jd + (step * 0.1)  # start just past reference
+        # Start at the reference itself. (Starting 0.6 day past it missed any lunation in
+        # the 14 hours after it — or before it, searching back — and the range search,
+        # which calls this from the start of each 6-day step, lost those too.)
+        jd   = ref_jd
 
         # Coarse scan to bracket
         bracket_jd = None
@@ -2271,13 +2381,19 @@ class AstronomyService:
 
             eclipse_type = self._solar_eclipse_type(retval)
 
-            if attr:
-                raw_obscuration = float(attr[0]) if attr else 0.0
-                magnitude       = float(attr[1]) if len(attr) > 1 else None
-                obscuration     = round(min(1.0, max(0.0, raw_obscuration)), 4)
-                saros_series    = int(attr[6]) if len(attr) > 6 and attr[6] else None
-                saros_member    = int(attr[7]) if len(attr) > 7 and attr[7] else None
-            else:
+            # Magnitude, obscuration and Saros at the place of greatest eclipse, from
+            # sol_eclipse_where: attr[8] is the magnitude as NASA gives it (fraction of the
+            # Sun's diameter covered), attr[2] the fraction of its disc covered, attr[9]
+            # and attr[10] the Saros series and member. (A Sun-Moon separation seen from
+            # the Earth's centre is out by up to a degree of parallax.)
+            try:
+                _, _, where_attr = swe.sol_eclipse_where(tret[0], swe.FLG_SWIEPH)
+                magnitude    = float(where_attr[8])
+                obscuration  = round(min(1.0, max(0.0, float(where_attr[2]))), 4)
+                saros_series = int(where_attr[9]) or None
+                saros_member = int(where_attr[10]) or None
+            except Exception as e:
+                logger.warning(f"sol_eclipse_where failed at jd={tret[0]:.4f}: {e}")
                 computed     = self._eclipse_attr_from_positions(tret[0], is_solar=True,
                                                                   eclipse_type=eclipse_type)
                 magnitude    = computed['magnitude']
@@ -2323,25 +2439,25 @@ class AstronomyService:
 
             eclipse_type = self._lunar_eclipse_type(retval)
 
-            if attr:
-                penumbral_mag = float(attr[0]) if attr else 0.0
-                umbral_mag    = float(attr[1]) if len(attr) > 1 else 0.0
-                if eclipse_type in ('total', 'partial'):
-                    obscuration = round(min(1.0, max(0.0, umbral_mag)), 4)
-                else:
-                    obscuration = round(min(1.0, max(0.0, penumbral_mag)), 4)
-                saros_series = int(attr[4]) if len(attr) > 4 and attr[4] else None
-                saros_member = int(attr[5]) if len(attr) > 5 and attr[5] else None
-                umbral_out   = round(umbral_mag, 4) if umbral_mag > 0 else None
-            else:
-                computed      = self._eclipse_attr_from_positions(tret[0], is_solar=False,
-                                                                   eclipse_type=eclipse_type)
+            # The fraction of the Moon's disc in the shadow, from the geometry
+            computed      = self._eclipse_attr_from_positions(tret[0], is_solar=False,
+                                                               eclipse_type=eclipse_type)
+            obscuration   = computed['obscuration']
+            # Magnitudes and Saros from lun_eclipse_how (the same anywhere on Earth):
+            # attr[0] umbral magnitude, attr[1] penumbral, attr[9] and attr[10] Saros
+            try:
+                _, how_attr = swe.lun_eclipse_how(tret[0], (0.0, 0.0, 0.0), swe.FLG_SWIEPH)
+                umbral_mag    = float(how_attr[0])
+                penumbral_mag = float(how_attr[1])
+                saros_series  = int(how_attr[9]) or None
+                saros_member  = int(how_attr[10]) or None
+                umbral_out    = round(umbral_mag, 4) if umbral_mag > 0 else None
+            except Exception as e:
+                logger.warning(f"lun_eclipse_how failed at jd={tret[0]:.4f}: {e}")
                 penumbral_mag = computed['magnitude']
-                umbral_mag    = computed.get('umbral_magnitude')
-                obscuration   = computed['obscuration']
+                umbral_out    = computed.get('umbral_magnitude')
                 saros_series  = computed['saros_series']
                 saros_member  = computed['saros_member']
-                umbral_out    = umbral_mag
 
             dt = self._jd_to_datetime(tret[0])
             eclipses.append({

@@ -163,10 +163,12 @@ def _restore_chart_from_archive(chart_id: str) -> bool:
 
 def _refresh_old_progressed(derived: dict, chart_data: dict) -> dict:
     """
-    Progressions and solar arcs saved before day for a year was fixed were calculated for the
-    target date itself (natal JD plus calendar days), so they showed that day's sky. Recalculate
-    one of those when it's read, from its natal chart and target date, and save it in place.
-    The natal location is used for its ASC and MC: the old ones didn't record another.
+    Progressions and solar arcs saved before the current PROGRESSION_METHOD were calculated
+    wrongly: first for the target date itself (natal JD plus calendar days), then with progressed
+    angles and cusps cast for the sidereal time at the progressed moment (and solar arc cusps
+    that were those same progressed cusps). Recalculate one of those when it's read, from its
+    natal chart and target date, and save it in place. The location it recorded is used for its
+    ASC and MC; the oldest didn't record one, so for those it's the natal location.
     """
     chart_type = derived.get('chart_type')
     if chart_type not in ('secondary_progression', 'solar_arc'):
@@ -180,14 +182,16 @@ def _refresh_old_progressed(derived: dict, chart_data: dict) -> dict:
         natal_dt_utc = datetime.fromisoformat(natal_chart['datetime_utc']).replace(tzinfo=None)
         target       = datetime.fromisoformat(str(derived['reference_date'])[:10])
         house_system = (chart_data.get('house_cusps') or {}).get('system')
-        location     = natal_chart.get('location') or {}
+        # The location it was cast for, where it was recorded; else the natal one
+        location     = chart_data.get('observer') or natal_chart.get('location') or {}
         obs_lat      = location.get('latitude')
         obs_lon      = location.get('longitude')
         output_cfg   = OutputConfig.merge(getattr(g, 'user', {}).get('output', {}))
         natal_positions = natal_chart['chart_data'].get('planetary_positions', {})
         if chart_type == 'secondary_progression':
             result, error = astronomy_service.calculate_secondary_progressions(
-                natal_dt_utc, target, obs_lat, obs_lon, house_system=house_system, output_config=output_cfg)
+                natal_dt_utc, target, obs_lat, obs_lon, house_system=house_system, output_config=output_cfg,
+                angle_method=chart_data.get('angle_method'))
         else:
             result, error = astronomy_service.calculate_solar_arc_directions(
                 natal_positions, natal_dt_utc, target, obs_lat, obs_lon,
@@ -683,6 +687,8 @@ def secondary_progressions(validated_data, chart_id):
     Body param: progression_date — date to progress to (YYYY-MM-DD or ISO)
     Body param: location         — optional location for progressed ASC/MC
     Body param: house_system     — optional, overrides user cfg default
+    Body param: angle_method     — optional: how the MC, ASC and cusps progress —
+                                   solar_arc_ra (default), naibod or solar_arc_longitude
     Body param: output           — optional per-request output overrides
     """
     try:
@@ -737,7 +743,8 @@ def secondary_progressions(validated_data, chart_id):
             obs_lat,
             obs_lon,
             house_system=house_system,
-            output_config=output_cfg
+            output_config=output_cfg,
+            angle_method=validated_data.get('angle_method')
         )
 
         if error:
@@ -780,6 +787,7 @@ def secondary_progressions(validated_data, chart_id):
             'years_elapsed':      result['years_elapsed'],
             'progressed_jd':      result['progressed_jd'],
             'method':             'secondary_progressions',
+            'angle_method':       result.get('angle_method'),
             'house_cusps':        result.get('house_cusps'),
         }
 
@@ -1173,7 +1181,7 @@ def get_derived_chart(derived_id):
         # Include return-specific metadata if present
         for key in ['return_datetime_utc', 'natal_sun_longitude', 'natal_moon_longitude',
                     'solar_arc_geo', 'solar_arc_helio', 'days_elapsed', 'years_elapsed',
-                    'progressed_jd', 'progression_method', 'method',
+                    'progressed_jd', 'progression_method', 'angle_method', 'method',
                     'return_year', 'return_month']:
             if key in chart_data:
                 derived[key] = chart_data[key]

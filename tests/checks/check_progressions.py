@@ -25,7 +25,24 @@ with db.get_connection() as conn:
     data = _j.loads(row[0]); data.pop('progression_method'); data['planetary_positions']['geocentric']['sun']['longitude'] = 244.331
     conn.execute('UPDATE derived_charts SET chart_data = ? WHERE id = ?', (_j.dumps(data), p['derived_chart_id']))
 d = client.get(f"/derived/{p['derived_chart_id']}", headers=H).get_json()
-assert abs(d['planetary_positions']['geocentric']['sun']['longitude'] - psun) < 1e-6 and d['progression_method'] == 'day_for_a_year', d.get('progression_method')
+assert abs(d['planetary_positions']['geocentric']['sun']['longitude'] - psun) < 1e-6 and d['progression_method'] == 'day_for_a_year_2', d.get('progression_method')
 with db.get_connection() as conn:
-    assert 'day_for_a_year' in conn.execute('SELECT chart_data FROM derived_charts WHERE id = ?', (p['derived_chart_id'],)).fetchone()[0]
+    assert 'day_for_a_year_2' in conn.execute('SELECT chart_data FROM derived_charts WHERE id = ?', (p['derived_chart_id'],)).fetchone()[0]
 print('an old saved progression is recalculated when read, and saved in place')
+# One saved with the first day-for-a-year version: angles cast for the sidereal time at the
+# progressed moment. Recalculated when read, so its MC is the right one again.
+p = client.post(f'/chart/{cid}/progressions', json={'progression_date': '2026-11-26', 'house_system': 'placidus', **OFF}, headers=H).get_json()
+s = client.post(f'/chart/{cid}/solar-arc', json={'progression_date': '2026-11-26', 'house_system': 'placidus', **OFF}, headers=H).get_json()
+pmc = p['house_cusps']['mc']
+with db.get_connection() as conn:
+    row = conn.execute('SELECT chart_data FROM derived_charts WHERE id = ?', (p['derived_chart_id'],)).fetchone()
+    data = _j.loads(row[0]); data['progression_method'] = 'day_for_a_year'; data['house_cusps']['mc'] = (pmc + 21.6) % 360
+    conn.execute('UPDATE derived_charts SET chart_data = ? WHERE id = ?', (_j.dumps(data), p['derived_chart_id']))
+d = client.get(f"/derived/{p['derived_chart_id']}", headers=H).get_json()
+assert abs(d['house_cusps']['mc'] - pmc) < 1e-6 and d['progression_method'] == 'day_for_a_year_2', d['house_cusps']['mc']
+# The progressed MC moves about a degree a year, and solar arc cusps are natal cusps plus the arc
+moved = (pmc - c['house_cusps']['mc']) % 360
+assert 0.85 * p['years_elapsed'] < moved < 1.2 * p['years_elapsed'], moved
+for k, v in c['house_cusps']['cusps'].items():
+    assert abs(((s['house_cusps']['cusps'][k] - v - s['solar_arc_geo']) + 180) % 360 - 180) < 1e-6, k
+print('progressed angles and directed cusps ok; a first-version progression is recalculated too')
