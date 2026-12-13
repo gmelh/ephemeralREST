@@ -11,7 +11,7 @@ CHECKS = os.path.join(HERE, 'checks')
 REPO = os.path.dirname(HERE)
 
 
-@pytest.mark.parametrize('script', ['route_check.py', 'check_progressions.py', 'check_signup.py', 'check_delivery.py'])
+@pytest.mark.parametrize('script', ['route_check.py', 'check_progressions.py', 'check_coordinates.py', 'check_signup.py', 'check_delivery.py'])
 def test_check(script):
     env = {k: v for k, v in os.environ.items() if k not in ('DATABASE_PATH', 'EPHEMERAL_NO_ENV_FILE')}
     done = subprocess.run(

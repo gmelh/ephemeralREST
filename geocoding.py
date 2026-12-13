@@ -49,6 +49,7 @@ In both modes the locations table and the dict shape returned to callers are
 identical, so the rest of the API is unaffected.
 """
 import logging
+import re
 from typing import Tuple, Optional, Dict, Any
 
 from cities_service import CitiesService
@@ -93,6 +94,23 @@ class GeocodingService:
         Returns:
             Tuple of (location_info dict, error_message)
         """
+        # Coordinates ("-31.95, 115.86"): used as they are, with no lookup. They have no time
+        # zone, so a datetime without a UTC offset is taken as UTC. (A Davison chart's midpoint
+        # place is usually nowhere a city list or geocoder knows.)
+        coords = self.parse_coordinates(location)
+        if coords:
+            lat, lon = coords
+            return self._save_and_return(location, {
+                'latitude':           lat,
+                'longitude':          lon,
+                'formatted_name':     self.format_coordinates(lat, lon),
+                'timezone_id':        'UTC',
+                'utc_offset_seconds': 0,
+                'dst_offset_seconds': 0,
+                'daylight_saving':    False,
+                'cache_hit':          False,
+            })
+
         # Fast path: exact query string already in locations cache
         cached = self.db.get_location_from_cache(location)
         if cached:
@@ -103,6 +121,24 @@ class GeocodingService:
             return self._geocode_via_google(location)
         else:
             return self._geocode_via_cities(location)
+
+    _COORDINATES = re.compile(r'^\s*([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$')
+
+    @classmethod
+    def parse_coordinates(cls, location: str) -> Optional[Tuple[float, float]]:
+        """(latitude, longitude) for a location written as "lat, lon" in decimal degrees
+        (north and east positive), else None."""
+        m = cls._COORDINATES.match(location or '')
+        if not m:
+            return None
+        lat, lon = float(m.group(1)), float(m.group(2))
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            return None
+        return lat, lon
+
+    @staticmethod
+    def format_coordinates(lat: float, lon: float) -> str:
+        return f"{abs(lat):.4f}°{'N' if lat >= 0 else 'S'}, {abs(lon):.4f}°{'E' if lon >= 0 else 'W'}"
 
     def resolve_place(self, place_name: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """

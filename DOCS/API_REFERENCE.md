@@ -473,7 +473,7 @@ The response is automatically saved and a UUID (`chart_id`) returned. You can re
 |---|---|---|---|
 | `chart_name` | string | Yes | A label for this chart — for your reference only |
 | `datetime` | string | Yes | The date and time of the event |
-| `location` | string | Yes | A place name, coordinates, or Google place ID |
+| `location` | string | Yes | A place name, a Google place ID, or coordinates as `"lat, lon"` in decimal degrees, north and east positive (`"-31.95, 115.86"`). Coordinates are used as given, with or without Google — no lookup — and have no time zone, so give `datetime` with its UTC offset; one without is taken as UTC |
 | `house_system` | string | No | House system to use — see list above. Omit for no cusps |
 | `recalc` | boolean | No | If `true`, recalculates an existing chart in place |
 | `chart_id` | string | No | Required when `recalc` is `true` |
