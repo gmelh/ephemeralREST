@@ -271,7 +271,7 @@ for (t,) in cur.fetchall(): cur.execute(f"DROP TABLE `{t}`")
       grep -q "certificate checked against MYSQL_SSL_CA" "$WORK/my-fresh.log" || bad "the certificate should be checked"
   fi
   [ "$(tables)" -gt 20 ] || bad "ephemeralREST should have made its tables in MySQL"
-  docker exec ephemeral-app-1 env | grep -qxF "MYSQL_PASSWORD=$TEST_MYSQL_PASSWORD" ||
+  grep -qxF "MYSQL_PASSWORD=$TEST_MYSQL_PASSWORD" <<< "$(docker exec ephemeral-app-1 env)" ||
     bad "the password should reach the app exactly as given"
   ok "a fresh install on MySQL answers, over TLS${TEST_MYSQL_CA:+ with the certificate checked}, with its tables made"
 
@@ -279,7 +279,7 @@ for (t,) in cur.fetchall(): cur.execute(f"DROP TABLE `{t}`")
   install_eph > "$WORK/my-again.log" 2>&1 || { cat "$WORK/my-again.log"; bad "running it again on MySQL should work"; }
   [ "$(docker inspect -f '{{.Id}}' ephemeral-app-1)" = "$first" ] && grep -q '^DB_TYPE=mysql$' "$NEW_DIR/.env" ||
     bad "running it again should keep MySQL and change nothing"
-  docker exec ephemeral-app-1 env | grep -qxF "MYSQL_PASSWORD=$TEST_MYSQL_PASSWORD" || bad "the password should be kept"
+  grep -qxF "MYSQL_PASSWORD=$TEST_MYSQL_PASSWORD" <<< "$(docker exec ephemeral-app-1 env)" || bad "the password should be kept"
   ok "running it again keeps MySQL and its settings"
   empty_database
 

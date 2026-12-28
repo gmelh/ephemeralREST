@@ -259,7 +259,7 @@ check_system() {
 
 check_internet() {
   local problem=""
-  if command -v ip >/dev/null 2>&1 && ! ip -4 route show default 2>/dev/null | grep -q .; then
+  if command -v ip >/dev/null 2>&1 && [ -z "$(ip -4 route show default 2>/dev/null)" ]; then
     problem="This server has no public IPv4 address (it has no IPv4 route to the internet).
 ephemeralREST needs one: your domain's A record points to it, and it's how the server downloads
 Docker and ephemeralREST. In your hosting provider's dashboard, make sure the server has a public
@@ -424,8 +424,9 @@ public_ip() {
     || true
 }
 
+# Prints nothing if the name has no address yet. getent fails then, which mustn't stop the installer.
 resolved_ips() {
-  getent ahostsv4 "$1" 2>/dev/null | awk '{print $1}' | sort -u
+  { getent ahostsv4 "$1" 2>/dev/null || true; } | awk '{print $1}' | sort -u
 }
 
 check_dns() {
@@ -442,7 +443,7 @@ check_one_dns() {
   local name=$1 ip=$2 found
   while :; do
     found=$(resolved_ips "$name" | tr '\n' ' ')
-    if printf ' %s ' "$found" | grep -q " $ip "; then ok "$name → $ip"; return; fi
+    if [[ " $found " == *" $ip "* ]]; then ok "$name → $ip"; return; fi
     warn "$name points to: ${found:-nothing yet}. It needs to point to this server: $ip"
     say "Add (or fix) an A record for $name with the value ${bold}$ip${reset} at your domain's DNS provider."
     say "Changes usually show up within a few minutes, sometimes longer."

@@ -50,6 +50,17 @@ jobs:
       - uses: actions/checkout@v6
       - run: bash -n install/install.sh
       - run: shellcheck install/install.sh install/server-test.sh
+      - name: Says which address has no DNS record, rather than stopping unexpectedly
+        run: |
+          sed '/^main "\$@"$/d' install/install.sh > /tmp/functions.sh
+          out=$(bash -c '
+            source /tmp/functions.sh
+            public_ip() { echo 203.0.113.5; }
+            SKIP_DNS=0; DRY_RUN=0; YES=1; DOMAIN=api.invalid; ADMIN_DOMAIN=""
+            check_dns' 2>&1) && exit 1
+          echo "$out"
+          grep -q 'api.invalid points to: nothing yet' <<< "$out"
+          ! grep -q 'stopped unexpectedly' <<< "$out"
       - name: Dry run, as people run it (piped into bash)
         run: |
           bash install/install.sh --dry-run --dir /tmp/eph --domain api.example.com --admin-domain admin.example.com --yes --skip-dns-check < /dev/null
