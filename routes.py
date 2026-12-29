@@ -1305,6 +1305,7 @@ def apsides(validated_data):
         perihelion / aphelion for each active planet
 
     Body param: datetime — the datetime to calculate apsides for
+    Body param: bodies   — optional list of bodies; without it, the output settings decide
     Body param: output   — optional per-request output overrides
     """
     try:
@@ -1326,7 +1327,9 @@ def apsides(validated_data):
 
         logger.info(f"Apsides calculation for {dt}")
 
-        result, error = astronomy_service.calculate_apsides(dt, output_cfg)
+        result, error = astronomy_service.calculate_apsides(
+            dt, output_cfg, bodies=validated_data.get('bodies') or None
+        )
         if error:
             return _error(error, 500)
 
@@ -1441,7 +1444,8 @@ def next_apsides(validated_data):
     Body param: bodies           — list of body names (default: all supported)
     Body param: events           — list of 'perigee'/'perihelion'/'apogee'/'aphelion'
                                    (default: both)
-    Body param: max_search_years — cap on search window, 1–50 (default: 20)
+    Body param: end_date         — the exact end of the range (up to 100 years)
+    Body param: max_search_years — cap on search window, 1–100 (default: 20); not used with end_date
     """
     try:
         reference_date_str = validated_data['reference_date']
@@ -1455,10 +1459,21 @@ def next_apsides(validated_data):
 
         reference_date = reference_date.replace(tzinfo=None)
 
+        end_date = None
+        if validated_data.get('end_date'):
+            end_date = _parse_datetime(validated_data['end_date'])
+            if end_date is None:
+                return _error('Invalid end_date format', 400)
+            end_date = end_date.replace(tzinfo=None)
+            if end_date <= reference_date:
+                return _error('end_date must be after reference_date', 400)
+            if (end_date - reference_date).days > astronomy_service.MAX_APSIDE_SEARCH_DAYS:
+                return _error('Date range cannot exceed 100 years', 400)
+
         logger.info(
             f"Next apsides: reference={reference_date.date()}, "
             f"bodies={bodies or 'all'}, events={events or 'both'}, "
-            f"max_years={max_search_years}"
+            + (f"end={end_date.date()}" if end_date else f"max_years={max_search_years}")
         )
 
         result, error = astronomy_service.calculate_next_apsides(
@@ -1466,6 +1481,7 @@ def next_apsides(validated_data):
             bodies=bodies,
             events=events,
             max_search_years=max_search_years,
+            end_date=end_date,
         )
         if error:
             return _error(error, 500)
@@ -1474,7 +1490,8 @@ def next_apsides(validated_data):
             'reference_date':  reference_date.date().isoformat(),
             'bodies_searched': bodies or list(astronomy_service.APSIDE_EVENT_BODIES.keys()),
             'events_searched': events or ['perigee', 'apogee'],
-            'max_search_years': max_search_years,
+            'end_date':        end_date.isoformat() if end_date else None,
+            'max_search_years': None if end_date else max_search_years,
             'count':           len(result),
             'events':          result,
         })
@@ -1543,7 +1560,7 @@ def eclipses(validated_data):
     Find all solar and lunar eclipses within a given time window.
 
     Body param: reference_date — start of the search window (YYYY-MM-DD or ISO)
-    Body param: years_ahead    — how many years forward to search (1–50, default 5)
+    Body param: years_ahead    — how many years forward to search (1–100, default 5)
 
     Returns a chronological list of eclipses, each with:
       type, eclipse_type, datetime_utc, julian_day,

@@ -38,6 +38,45 @@ j = r.get_json(); assert r.status_code == 200, j
 for e in j['events']: has(e['ayanamsa'], e['event'])
 print('next apsides ok', len(j['events']))
 
+# Every example in the console's Explore page is accepted, exactly as it's shown there
+examples = [e for e in json.load(open(os.path.join(repo, 'web', 'src', 'endpoints.json')))
+            if e['group'] == 'Astronomical Events']
+assert {'/apsides', '/apsides/next', '/lunations', '/eclipses'} <= {e['path'] for e in examples}
+for e in examples:
+    r = client.open(e['path'], method=e['method'], json=e['body'], headers=H)
+    assert r.status_code == 200, (e['path'], r.get_json())
+print('console examples ok', len(examples))
+
+# /apsides: 'bodies' is the only filter; without it nothing changes
+at = {'datetime': '2026-03-29 12:00:00'}
+def apsides(**body):
+    r = client.post('/apsides', json={**at, **body}, headers=H)
+    return r.status_code, r.get_json()
+code, j = apsides(bodies=['moon', 'mars', 'chiron'])
+assert code == 200 and set(j['lunar_apsides']) == {'perigee', 'apogee'}, j
+assert set(j['planetary_apsides']) == {'mars', 'chiron'}, j
+code, every = apsides()
+assert code == 200 and every['planetary_apsides']['mars'] == j['planetary_apsides']['mars']
+assert len(every['planetary_apsides']) > 2 and apsides(bodies=[])[1] == every
+code, j = apsides(bodies=['true_lilith'])
+assert code == 200 and set(j['lunar_apsides']) == {'true_lilith'} and j['planetary_apsides'] == {}, j
+code, j = apsides(bodies=['sun']); assert code == 400 and 'Invalid body' in str(j), j
+
+# /apsides/next: 'end_date' ends the range exactly
+def upcoming(**body):
+    r = client.post('/apsides/next', json={'reference_date': '2026-03-29', 'bodies': ['moon'], **body}, headers=H)
+    return r.status_code, r.get_json()
+code, j = upcoming(end_date='2026-06-01')
+assert code == 200 and j['end_date'] == '2026-06-01T00:00:00' and j['max_search_years'] is None, j
+year = upcoming(max_search_years=1)[1]
+inside = [e for e in year['events'] if e['datetime_utc'] < '2026-06-01']
+assert year['end_date'] is None and 3 <= len(inside) < len(year['events'])
+assert j['events'] == inside, 'every event before the end date, and none after'
+for bad in ('2026-03-29', '2025-01-01', 'soon', '2200-01-01'):
+    assert upcoming(end_date=bad)[0] == 400, bad
+assert upcoming(max_search_years=100)[0] == 200 and upcoming(max_search_years=101)[0] == 400
+print('apsides bodies and end_date ok')
+
 # A stored chart from before this change (no 'ayanamsa' in its data) and new ones.
 from datetime import datetime
 svc = routes.astronomy_service

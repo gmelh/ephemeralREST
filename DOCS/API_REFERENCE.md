@@ -930,7 +930,10 @@ Returns the current positions of lunar and planetary apsides for a given datetim
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `datetime` | string | Yes | The datetime to calculate for |
-| `output` | object | No | Output overrides — controls which bodies are included |
+| `bodies` | array of strings | No | Only these bodies, whatever the output settings say. Without it, the output settings decide |
+| `output` | object | No | Output overrides — controls which bodies are included when `bodies` isn't given |
+
+**Supported bodies:** `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `pluto`, `ceres`, `pallas`, `juno`, `vesta`, `chiron`, `mean_lilith`, `true_lilith`
 
 ```bash
 curl -X POST https://api.yourdomain.com/apsides \
@@ -967,7 +970,7 @@ curl -X POST https://api.yourdomain.com/apsides \
 }
 ```
 
-Mean Lilith (mean apogee) and True Lilith (oscillating apogee) are available but off by default. Enable them with a per-request output override:
+Mean Lilith (mean apogee) and True Lilith (oscillating apogee) are available but off by default. Name them in `bodies`, or enable them alongside the others with a per-request output override:
 
 ```bash
 curl -X POST https://api.yourdomain.com/apsides \
@@ -997,7 +1000,8 @@ This is useful for building a list of upcoming Moon apogees, or finding when Mer
 | `reference_date` | string | Yes | Start the search from this date |
 | `bodies` | array of strings | No | Which bodies to search. Default: all supported |
 | `events` | array of strings | No | Which events to find. Default: all four |
-| `max_search_years` | integer | No | How many years to search. Range 1–50. Default: 20 |
+| `end_date` | string | No | The exact end of the range, up to 100 years after `reference_date`. A date without a time means the start of that day |
+| `max_search_years` | integer | No | How many years to search. Range 1–100. Default: 20. Not used with `end_date` |
 
 **Event types:** `perigee`, `apogee`, `perihelion`, `aphelion`
 
@@ -1019,6 +1023,7 @@ curl -X POST https://api.yourdomain.com/apsides/next \
 ```json
 {
   "reference_date": "2026-03-21",
+  "end_date": null,
   "max_search_years": 1,
   "count": 14,
   "events": [

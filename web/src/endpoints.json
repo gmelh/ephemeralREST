@@ -259,7 +259,7 @@
     "method": "POST",
     "path": "/lunations",
     "label": "Lunations",
-    "desc": "Find New Moon, Full Moon, and Quarter events. Use direction (next/previous/both) or supply start_date and end_date for range mode (max 100 years).",
+    "desc": "Find New Moon, Full Moon, and Quarter events. Use direction (next/previous/both) or supply start_date and end_date for range mode (max 2 years).",
     "body": {
       "reference_date": "2026-03-29",
       "direction": "next"

@@ -261,11 +261,28 @@ VALID_LUNATION_PHASES = ['new_moon', 'first_quarter', 'full_moon', 'last_quarter
 VALID_LUNATION_DIRECTIONS = ['next', 'previous', 'both']
 
 
+VALID_APSIDE_BODIES = [
+    'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn',
+    'uranus', 'neptune', 'pluto', 'ceres', 'pallas', 'juno', 'vesta', 'chiron',
+]
+# POST /apsides can also give the two Liliths, which are positions rather than events
+VALID_APSIDE_POSITIONS = VALID_APSIDE_BODIES + ['mean_lilith', 'true_lilith']
+
+
 class ApsideSchema(Schema):
     """Schema for apsides endpoint"""
     datetime     = fields.Str(
         required=True,
         error_messages={'required': 'datetime is required'}
+    )
+    # Only these bodies. Without it, the output settings decide.
+    bodies       = fields.List(
+        fields.Str(validate=validate.OneOf(
+            VALID_APSIDE_POSITIONS,
+            error=f"Invalid body. Valid: {', '.join(VALID_APSIDE_POSITIONS)}"
+        )),
+        load_default=None,
+        allow_none=True
     )
     output       = fields.Nested(OutputSchema, load_default=None)
 
@@ -298,10 +315,6 @@ class LunationSchema(Schema):
 
 
 
-VALID_APSIDE_BODIES = [
-    'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn',
-    'uranus', 'neptune', 'pluto', 'ceres', 'pallas', 'juno', 'vesta', 'chiron',
-]
 VALID_APSIDE_EVENTS = ['perigee', 'perihelion', 'apogee', 'aphelion']
 
 
@@ -327,9 +340,11 @@ class NextApsideSchema(Schema):
         load_default=None,
         allow_none=True
     )
+    # The exact end of the range. When given, max_search_years isn't used.
+    end_date          = fields.Str(load_default=None, allow_none=True)
     max_search_years  = fields.Int(
         load_default=20,
-        validate=validate.Range(min=1, max=50)
+        validate=validate.Range(min=1, max=100)
     )
 
 
@@ -431,8 +446,8 @@ class EclipseSchema(Schema):
     )
     years_ahead = fields.Int(
         load_default=5,
-        validate=validate.Range(min=1, max=50,
-            error='years_ahead must be between 1 and 50')
+        validate=validate.Range(min=1, max=100,
+            error='years_ahead must be between 1 and 100')
     )
 
 
