@@ -35,8 +35,8 @@
 #                               without), VERIFY_IDENTITY, PREFERRED or DISABLED
 #   --switch-to-mysql           move an existing install to MySQL, starting with an empty
 #                               database (its SQLite data isn't copied; the file is kept)
-#   --dir DIR                   where it's installed (default /opt/studioapps/ephemeral; an
-#                               existing install in /opt/ephemeral stays there)
+#   --dir DIR                   where it's installed (default /opt/ephemeral; an existing
+#                               install in /opt/studioapps/ephemeral stays there)
 #   --image IMAGE               the ephemeralREST container image to run
 #   --caddy-extra FILE          extra lines for its sites in the shared Caddy, e.g. a tls block
 #   --edge-script FILE          use this copy of the shared Caddy's script (it's still checked)
@@ -61,8 +61,8 @@ trap 'printf "\nError: the installer stopped unexpectedly (line %s). Please repo
 # The major version, so a future 2.0 with breaking changes never arrives through
 # `ephemeral update` by surprise.
 DEFAULT_IMAGE="ghcr.io/gmelh/ephemeralrest:1"
-DEFAULT_DIR="/opt/studioapps/ephemeral"
-OLD_DEFAULT_DIR="/opt/ephemeral"  # installs from before the shared Caddy live here, and stay here
+DEFAULT_DIR="/opt/ephemeral"
+EARLIER_DIR="/opt/studioapps/ephemeral"  # where 1.0.0 to 1.0.4 installed it: those stay there
 APP_UID=10001  # the container's ephemeral user
 
 # The server's shared Caddy (github.com/studioappsorg/studio-edge), installed as the
@@ -149,7 +149,8 @@ parse_args() {
   DOMAIN=$(clean_domain "$DOMAIN")
   ADMIN_DOMAIN=$(clean_domain "$ADMIN_DOMAIN")
   if [ -z "$DIR" ]; then
-    if [ -f "$OLD_DEFAULT_DIR/.env" ]; then DIR=$OLD_DEFAULT_DIR; else DIR=$DEFAULT_DIR; fi
+    DIR=$DEFAULT_DIR
+    if [ ! -f "$DIR/.env" ] && [ -f "$EARLIER_DIR/.env" ]; then DIR=$EARLIER_DIR; fi
   fi
   if [ -n "$CADDY_EXTRA" ]; then
     [ -f "$CADDY_EXTRA" ] || die "--caddy-extra: there's no file at $CADDY_EXTRA"

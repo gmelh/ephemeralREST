@@ -34,20 +34,20 @@ app on the server, so Studio apps such as AstrologyStudio can be installed besid
      | sudo bash -s -- --domain api.example.com --admin-domain admin.example.com --no-data
    ```
 
-   It installs in `/opt/studioapps/ephemeral`; the paths below assume that.
+   It installs in `/opt/ephemeral`; the paths below assume that.
 
 3. **Bring the data across**, then restart:
 
    ```sh
    ephemeral stop
    # The secret key: replace the generated one
-   sudo sed -i 's/^SECRET_KEY=.*/SECRET_KEY=THE-OLD-KEY/' /opt/studioapps/ephemeral/.env
+   sudo sed -i 's/^SECRET_KEY=.*/SECRET_KEY=THE-OLD-KEY/' /opt/ephemeral/.env
    # SQLite: the database and the ephemeris files
-   sudo cp ephemeral.db /opt/studioapps/ephemeral/data/ephemeral.db
-   sudo cp -r sweph/*.se1 /opt/studioapps/ephemeral/data/sweph/
+   sudo cp ephemeral.db /opt/ephemeral/data/ephemeral.db
+   sudo cp -r sweph/*.se1 /opt/ephemeral/data/sweph/
    # Federation test files, if you had any (they were in ./federation-config)
-   sudo cp federation-config/*.json /opt/studioapps/ephemeral/data/federation/
-   sudo chown -R 10001:10001 /opt/studioapps/ephemeral/data
+   sudo cp federation-config/*.json /opt/ephemeral/data/federation/
+   sudo chown -R 10001:10001 /opt/ephemeral/data
    ephemeral start
    ```
 
@@ -62,10 +62,10 @@ app on the server, so Studio apps such as AstrologyStudio can be installed besid
    `USE_GOOGLE=true`, …). `PORTAL_URL` and `API_PUBLIC_URL` are no longer needed.
 
 4. **Other old addresses**, if you had any besides those two, can keep answering: add them to
-   `/opt/studioapps/ephemeral/.env` and run the installer again (it keeps your settings):
+   `/opt/ephemeral/.env` and run the installer again (it keeps your settings):
 
    ```sh
-   echo 'EXTRA_DOMAINS=old-api.example.com' | sudo tee -a /opt/studioapps/ephemeral/.env
+   echo 'EXTRA_DOMAINS=old-api.example.com' | sudo tee -a /opt/ephemeral/.env
    curl -fsSL https://raw.githubusercontent.com/gmelh/ephemeralREST/main/install/install.sh | sudo bash -s -- --yes
    ```
 
@@ -122,9 +122,9 @@ accounts, keys and settings), copy the database across first, then install again
    The installer keeps a key it finds in `.env`:
 
    ```sh
-   sudo install -d -m 755 /opt/studioapps/ephemeral
-   echo 'SECRET_KEY=THE-OLD-KEY' | sudo tee /opt/studioapps/ephemeral/.env >/dev/null
-   sudo chmod 600 /opt/studioapps/ephemeral/.env
+   sudo install -d -m 755 /opt/ephemeral
+   echo 'SECRET_KEY=THE-OLD-KEY' | sudo tee /opt/ephemeral/.env >/dev/null
+   sudo chmod 600 /opt/ephemeral/.env
    ```
 
 5. **Install** with the `--mysql-...` options. The installer checks the connection, then

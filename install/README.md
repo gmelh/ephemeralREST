@@ -35,7 +35,7 @@ lists them.
 A Studio app on the same server can reach ephemeralREST without going out to the internet, at
 `http://ephemeral-app:8080` (both are on the `studioapps` network).
 
-An install that ran its own Caddy (`/opt/ephemeral`, before this version) is moved onto the
+An install that ran its own Caddy (before 1.0.0) is moved onto the
 shared Caddy when you run the installer again: same folder, data and secret key, and its
 certificate is carried over so Let's Encrypt isn't asked again. The old setup is kept in
 `backups/before-shared-caddy-…`, and if anything fails part-way it's put back as it was.
@@ -64,7 +64,7 @@ The ephemeris files and cities list aren't in backups — they can be downloaded
 ## What's where
 
 ```
-/opt/studioapps/ephemeral/   (/opt/ephemeral for an install from before the shared Caddy)
+/opt/ephemeral/   (/opt/studioapps/ephemeral for one first installed with 1.0.0 to 1.0.4)
   .env                  settings: the addresses, the secret key, and anything you add
   compose.yml           the ephemeralREST container (rewritten by the installer)
   compose.override.yml  your own additions, if any (never touched by the installer)
@@ -74,6 +74,17 @@ The ephemeris files and cities list aren't in backups — they can be downloaded
   backups/              daily backups
 /opt/studioapps/edge/        the shared Caddy (certificates, every app's site file)
 ```
+
+An install in `/opt/studioapps/ephemeral` keeps working there. To move it to `/opt/ephemeral`, which
+must not exist yet (its sites are down for a minute or so):
+
+```sh
+sudo docker compose --project-directory /opt/studioapps/ephemeral down
+sudo mv /opt/studioapps/ephemeral /opt/ephemeral
+curl -fsSL https://raw.githubusercontent.com/gmelh/ephemeralREST/main/install/install.sh | sudo bash
+```
+
+The last line updates the `ephemeral` command and the daily backup, and keeps your settings and data.
 
 **Keep `SECRET_KEY` in `.env` safe and never change it.** Every stored API key is
 encrypted with it; a backup is useless without it. The installer keeps it when re-run.

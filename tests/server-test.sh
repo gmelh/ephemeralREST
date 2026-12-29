@@ -59,8 +59,9 @@ OLD_REF="${OLD_REF:-d6ed606}"
 DOMAIN="api.example.test"
 ADMIN="admin.example.test"
 OTHER="other.example.test"
-NEW_DIR=/opt/studioapps/ephemeral
-OLD_DIR=/opt/ephemeral
+NEW_DIR=/opt/ephemeral
+OLD_DIR=/opt/ephemeral           # where the installer that ran its own Caddy put it
+EARLIER_DIR=/opt/studioapps/ephemeral   # where 1.0.0 to 1.0.4 put it
 WORK="$(mktemp -d)"
 PASSED=0
 # The test addresses are on this machine: never send them through an outbound proxy.
@@ -100,7 +101,7 @@ answers_soon() { # answers_soon DOMAIN: up to 30 seconds for it to answer over H
 other_answers() { [ "$(curl -s --max-time 5 -H "Host: $OTHER" http://127.0.0.1/)" = "other app" ]; }
 
 reset_server() {
-  for dir in "$NEW_DIR" "$OLD_DIR"; do
+  for dir in "$NEW_DIR" "$EARLIER_DIR"; do
     [ -f "$dir/compose.yml" ] && docker compose --project-directory "$dir" down -v --remove-orphans >/dev/null 2>&1 || true
   done
   docker rm -f studioapps-edge t-other-app t-squatter >/dev/null 2>&1 || true
@@ -193,7 +194,7 @@ install_eph > "$WORK/move.log" 2>&1 || { cat "$WORK/move.log"; bad "the move sho
 answers "$DOMAIN" || bad "it should answer after the move"
 [ "$(fingerprint "$DOMAIN")" = "$old_cert" ] || bad "the shared Caddy should serve the same certificate"
 ok "moved onto the shared Caddy with the same certificate"
-[ -f "$OLD_DIR/data/kept-by-the-move" ] && [ ! -e "$NEW_DIR" ] || bad "it should stay in $OLD_DIR with its data"
+[ -f "$OLD_DIR/data/kept-by-the-move" ] && [ ! -e "$EARLIER_DIR" ] || bad "it should stay in $OLD_DIR with its data"
 [ "$(grep '^SECRET_KEY=' "$OLD_DIR/.env")" = "$old_secret" ] || bad "the secret key must be kept"
 [ ! -e "$OLD_DIR/Caddyfile" ] && ! grep -q '^  caddy:' "$OLD_DIR/compose.yml" || bad "its own Caddy should be gone"
 [ -z "$(docker ps -aq --filter label=com.docker.compose.project=ephemeral --filter label=com.docker.compose.service=caddy)" ] ||
