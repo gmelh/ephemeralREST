@@ -35,6 +35,7 @@ API routes for ephemeralREST
 Defines all endpoints and their handlers
 """
 import logging
+import re
 import pytz
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -2603,6 +2604,47 @@ def _resolve_template(name: str) -> dict:
             if k not in ('id', 'name', 'updated_at') and v is not None:
                 defaults[k] = v
     return defaults
+
+
+_EMAIL_COLORS = ('bg_color', 'panel_color', 'text_color')
+
+
+def _email_colors() -> dict:
+    """The colours most emails use, and whether every email uses them."""
+    from collections import Counter
+    used = Counter(
+        tuple(str(t[k]).lower() for k in _EMAIL_COLORS)
+        for t in map(_resolve_template, _TEMPLATE_CONTENT_DEFAULTS)
+    )
+    colors, _ = used.most_common(1)[0]
+    return {**dict(zip(_EMAIL_COLORS, colors)), 'same': len(used) == 1}
+
+
+@api.route('/admin/email-colors', methods=['GET'])
+def admin_get_email_colors():
+    """The background, panel and text colours that emails use."""
+    user = getattr(g, 'user', None) or {}
+    if not user.get('admin'):
+        return _error('Admin access required', 403)
+    return jsonify(_email_colors())
+
+
+@api.route('/admin/email-colors', methods=['POST'])
+def admin_set_email_colors():
+    """Set the background, panel or text colour of every email at once. Wording isn't touched."""
+    user = getattr(g, 'user', None) or {}
+    if not user.get('admin'):
+        return _error('Admin access required', 403)
+    data   = request.get_json(silent=True) or {}
+    colors = {k: data[k] for k in _EMAIL_COLORS if k in data}
+    if not colors:
+        return _error('Give at least one of bg_color, panel_color and text_color', 400)
+    for key, value in colors.items():
+        if not isinstance(value, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+            return _error(f'{key} must be a colour like #1a2b3c', 400)
+    for name in _TEMPLATE_CONTENT_DEFAULTS:
+        db_manager.set_email_template(name, colors)
+    return jsonify({'message': 'Every email now uses these colours', **_email_colors()})
 
 
 @api.route('/admin/email-templates/<name>', methods=['GET'])

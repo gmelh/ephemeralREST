@@ -260,6 +260,14 @@ export interface EmailTemplate {
   customised?: boolean;
 }
 
+/** The colours most emails use; same is false when some emails have their own. */
+export interface EmailColors {
+  bg_color: string;
+  panel_color: string;
+  text_color: string;
+  same: boolean;
+}
+
 export interface Health {
   status: string;
   version: string;

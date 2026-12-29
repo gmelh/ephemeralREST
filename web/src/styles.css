@@ -288,7 +288,9 @@ a.btn--primary { color: #fff; }
 .dns__status { white-space: nowrap; font-weight: 700; font-size: 13px; }
 .dns__status--ok { color: var(--ui-success); }
 .dns__status--missing, .dns__status--wrong { color: var(--ui-danger); }
-.copy { display: inline-flex; gap: 6px; align-items: flex-start; }
+.copy { display: inline-flex; gap: 6px; align-items: flex-start; max-width: 100%; }
+/* A key is one long word: let it wrap, or it pushes the button out of its box. */
+.copy code { min-width: 0; overflow-wrap: anywhere; }
 .copy__button { border: 1px solid var(--ui-input-border); background: var(--ui-surface); border-radius: 6px; font-size: 11px; padding: 1px 6px; cursor: pointer; flex: none; }
 
 .send { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
@@ -610,7 +612,10 @@ details.guide p, details.guide li { font-size: 14px; }
 .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .examples button { padding: 4px 9px; font-size: 13px; }
 .swatch-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.email-colors { margin-bottom: 24px; }
+.email-colors > .notice { margin-bottom: 12px; }
 .email-preview { width: 100%; min-height: 520px; border: 1px solid var(--ui-border); border-radius: 8px; background: #fff; }
+.email-preview--short { min-height: 0; height: 390px; }
 .dl-wide dt { min-width: 220px; }
 @media (max-width: 900px) { .tester { grid-template-columns: 1fr; } }
 .card + .actions, .card + .actions + p { margin-top: 16px; }

@@ -247,6 +247,8 @@ def create_app(config_class=Config):
         'api.search_archive',
         'api.get_archive_entry',
         'api.update_view',
+        'api.admin_get_email_colors',
+        'api.admin_set_email_colors',
         'api.admin_get_email_template',
         'api.admin_set_email_template',
         'api.admin_reset_email_template',

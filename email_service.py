@@ -443,6 +443,18 @@ ephemeralREST
             text = text.replace('{' + k + '}', str(v) if v is not None else '')
         return text
 
+    @staticmethod
+    def _panel_shades(panel_color: str) -> tuple:
+        """Link, line and footer colours that can be read on this panel. The preview in
+        web/src/pages/EmailTemplates.tsx does the same."""
+        try:
+            r, g, b = (int(panel_color[i:i + 2], 16) for i in (1, 3, 5))
+        except (TypeError, ValueError):
+            r = g = b = 255
+        if 0.299 * r + 0.587 * g + 0.114 * b < 128:
+            return '#8ab8e6', '#4a4a4a', '#a8a8a8'
+        return '#2E75B6', '#e0e0e0', '#888'
+
     def _render_template_html(self, template: dict, vars: dict = None) -> str:
         """Render a full styled HTML email from a template dict."""
         bg_color      = template.get('bg_color', '#f4f4f4')
@@ -453,6 +465,7 @@ ephemeralREST
         header_text   = template.get('header_text', 'ephemeralREST')
         body_text     = template.get('body_text', '')
         footer_text   = template.get('footer_text', 'ephemeralREST')
+        link_color, line_color, muted_color = self._panel_shades(panel_color)
 
         if vars:
             header_text = self._substitute(header_text, vars)
@@ -465,7 +478,7 @@ ephemeralREST
 
         def _linkify(text: str) -> str:
             return _url_re.sub(
-                lambda m: '<a href="' + m.group(1) + '" style="color:#2E75B6;word-break:break-all;">' + m.group(1) + '</a>',
+                lambda m: '<a href="' + m.group(1) + '" style="color:' + link_color + ';word-break:break-all;">' + m.group(1) + '</a>',
                 text
             )
 
@@ -482,7 +495,7 @@ ephemeralREST
       <table width="{content_width}" cellpadding="0" cellspacing="0"
              style="max-width:{content_width}px;background:{panel_color};border-radius:6px;overflow:hidden;">
         <tr>
-          <td style="padding:28px 32px 20px;border-bottom:1px solid #e0e0e0;text-align:{header_align};">
+          <td style="padding:28px 32px 20px;border-bottom:1px solid {line_color};text-align:{header_align};">
             <span style="font-size:18px;font-weight:600;color:{text_color};">{header_text}</span>
           </td>
         </tr>
@@ -492,7 +505,7 @@ ephemeralREST
           </td>
         </tr>
         <tr>
-          <td style="padding:16px 32px;background:{panel_color};color:#888;font-size:12px;border-top:1px solid #e0e0e0;">
+          <td style="padding:16px 32px;background:{panel_color};color:{muted_color};font-size:12px;border-top:1px solid {line_color};">
             {footer_text}
           </td>
         </tr>

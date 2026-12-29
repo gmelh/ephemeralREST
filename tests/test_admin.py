@@ -51,6 +51,43 @@ def test_settings_and_tools_are_admin_only(client):
     assert client.get('/api/v1/admin/email-templates/2fa-code').status_code == 401
 
 
+def test_email_colours_change_every_email(client):
+    csrf = signed_in(client)
+    C = {'X-CSRF-Token': csrf}
+    url = '/api/v1/admin/email-colors'
+    assert client.get(url).get_json() == {
+        'bg_color': '#f4f4f4', 'panel_color': '#ffffff', 'text_color': '#1a1a1a', 'same': True}
+    post(client, '/api/v1/admin/email-templates/2fa-code',
+         {'subject': 'My code', 'panel_color': '#abcdef'}, **C)
+    assert client.get(url).get_json()['same'] is False
+
+    dark = {'bg_color': '#101010', 'panel_color': '#202020', 'text_color': '#f0f0f0'}
+    assert post(client, url, dark, **C).status_code == 200
+    assert client.get(url).get_json() == {**dark, 'same': True}
+    from routes import _TEMPLATE_CONTENT_DEFAULTS
+    for name, original in _TEMPLATE_CONTENT_DEFAULTS.items():
+        t = client.get(f'/api/v1/admin/email-templates/{name}').get_json()
+        assert {k: t[k] for k in dark} == dark
+        assert t['body_text'] == original['body_text']
+        assert t['subject'] == ('My code' if name == '2fa-code' else original['subject'])
+
+    # One colour alone leaves the others; anything that isn't a colour is refused
+    assert post(client, url, {'text_color': '#ffffff'}, **C).get_json()['bg_color'] == '#101010'
+    for bad in ({}, {'bg_color': 'red'}, {'bg_color': '#fff;"><script>'}, {'text_color': None}):
+        assert post(client, url, bad, **C).status_code == 400
+    post(client, '/api/v1/auth/logout')
+    assert client.get(url).status_code == 401
+
+
+def test_links_in_emails_can_be_read_on_a_dark_panel():
+    from email_service import EmailService
+    render = EmailService._render_template_html
+    service = EmailService.__new__(EmailService)
+    template = {'body_text': 'https://example.com/x', 'panel_color': '#202020'}
+    assert '#8ab8e6' in render(service, template) and '#2E75B6' not in render(service, template)
+    assert '#2E75B6' in render(service, {**template, 'panel_color': '#ffffff'})
+
+
 def test_federation_test_sends_with_your_key(client, monkeypatch):
     csrf = signed_in(client)
     C = {'X-CSRF-Token': csrf}

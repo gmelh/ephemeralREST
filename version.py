@@ -3,4 +3,4 @@
 Set it here (and in web/package.json) when tagging a release.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"

@@ -1871,6 +1871,8 @@ admin address. Without `ADMIN_URL`, administration answers at any address, as be
 | `GET` | `/admin/portal-settings` | Portal settings |
 | `POST` | `/admin/portal-settings` | Update portal settings |
 | `DELETE` | `/admin/portal-settings/<key>` | Reset a setting to default |
+| `GET` | `/admin/email-colors` | The colours most emails use; `same` is false if some emails have their own |
+| `POST` | `/admin/email-colors` | Set `bg_color`, `panel_color` or `text_color` (`#rrggbb`) for every email at once |
 | `GET` | `/admin/email-templates/<name>` | Get an email template |
 | `POST` | `/admin/email-templates/<name>` | Update an email template |
 | `POST` | `/admin/email-templates/<name>/reset` | Reset template to default |
