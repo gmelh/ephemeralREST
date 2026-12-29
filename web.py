@@ -284,7 +284,7 @@ def _public_config() -> dict:
         'version':               __version__,
         'trusted_device_days':   Config.TRUSTED_DEVICE_DAYS,
         'allow_admin_promotion': Config.ALLOW_ADMIN_PROMOTION,
-        'allow_registration':    Config.ALLOW_REGISTRATION,
+        'allow_registration':    Config.REGISTRATION == 'open',
         'public_url':            Config.PUBLIC_URL,
         # With an admin address, administration is only there: the web app shows it (or a
         # link to it) accordingly.

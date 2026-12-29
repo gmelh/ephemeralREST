@@ -282,11 +282,9 @@ export interface EmailLook {
   same: boolean;
 }
 
-export interface Health {
-  status: string;
+export interface Features {
   version: string;
-  timestamp: string;
-  api_usage?: Record<string, unknown>;
+  server_time: string;
   celestial_bodies?: string[];
   supported_house_systems?: string[];
 }
@@ -307,7 +305,7 @@ export interface ServerSettings {
   session_max_hours: number;
   trusted_device_days: number;
   allow_admin_promotion: boolean;
-  allow_registration: boolean;
+  registration: 'open' | 'apps' | 'closed';
   rate_limiting: boolean;
   cors_origins: string[];
   store_enabled: boolean;

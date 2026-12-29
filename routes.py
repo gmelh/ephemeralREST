@@ -613,39 +613,34 @@ def ping():
 
 @api.route('/health', methods=['GET'])
 def health():
-    """Health check endpoint"""
-    try:
-        cache_stats_data = db_manager.get_cache_stats()
-        from config import Config
-        from users import get_all_user_ids
+    """Whether the server is online. Public, so it says nothing else: see /features."""
+    return jsonify({'status': 'healthy'})
 
-        return jsonify({
-            'status':                   'healthy',
-            'version':                  __version__,
-            'timestamp':                datetime.now().isoformat(),
-            'api_usage':                usage_tracker.get_usage_stats(),
-            'celestial_bodies':         list(astronomy_service.PLANETS.keys()),
-            'supported_house_systems':  list(astronomy_service.HOUSE_SYSTEMS.keys()),
-            'ayanamsas':                list(astronomy_service.AYANAMSAS.keys()),
-            # What apps with their own sign-up pages can rely on (see "App links").
-            'registration': {
-                'open':           True,
-                'app_links':      True,
-                'complete':       True,
-                'email_delivery': True,
-            },
-            'default_output_config':    OutputConfig.as_dict(),
-            'registered_users':         get_all_user_ids(),
-            'cache_stats':              cache_stats_data,
-            'config': {
-                'database_path':         Config.DATABASE_PATH,
-                'cors_origins':          Config.CORS_ORIGINS,
-                'rate_limiting_enabled': Config.RATE_LIMIT_ENABLED
-            }
-        })
-    except Exception as e:
-        logger.error(f"Health check error: {str(e)}", exc_info=True)
-        return jsonify({'status': 'unhealthy', 'error': str(e)}), 500
+
+@api.route('/features', methods=['GET'])
+def features():
+    """
+    What this server supports, for connected apps. Needs an API key.
+
+    registration.open says whether an app with a domain key may sign people up;
+    registration.public whether anyone may, without one.
+    """
+    from config import Config
+    return jsonify({
+        'version':                 __version__,
+        'server_time':             datetime.now().isoformat(),
+        'celestial_bodies':        list(astronomy_service.PLANETS.keys()),
+        'supported_house_systems': list(astronomy_service.HOUSE_SYSTEMS.keys()),
+        'ayanamsas':               list(astronomy_service.AYANAMSAS.keys()),
+        # What apps with their own sign-up pages can rely on (see "App links").
+        'registration': {
+            'open':           Config.REGISTRATION != 'closed',
+            'public':         Config.REGISTRATION == 'open',
+            'app_links':      True,
+            'complete':       True,
+            'email_delivery': True,
+        },
+    })
 
 
 @api.route('/public-config', methods=['GET'])
@@ -2010,13 +2005,15 @@ def register(validated_data):
 
     Body: { "name": "...", "email": "...", "links": { "verify": "https://app/…?t={token}" } }
 
+    With ALLOW_REGISTRATION=apps, only a request with a domain key may register anyone.
+
     links is optional, and needs the X-API-Key of a domain key whose origins include it (see
     "App links and email delivery"). An account registered with a domain key belongs to it.
     """
     import secrets as _secrets
 
     from config import Config
-    if not Config.ALLOW_REGISTRATION:
+    if Config.REGISTRATION == 'closed':
         return _error('Registration is closed on this server', 403)
 
     email = validated_data['email'].strip().lower()
@@ -2025,6 +2022,8 @@ def register(validated_data):
     caller, error = _optional_caller_key()
     if error:
         return error
+    if Config.REGISTRATION == 'apps' and (caller is None or caller.get('key_type') != 'domain'):
+        return _error('Accounts can only be created through a connected app', 403)
     links, error = _check_links(validated_data.get('links'), caller)
     if error:
         return error

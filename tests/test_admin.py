@@ -1,5 +1,10 @@
 """Administration through the web app's session."""
 import json
+import os
+import subprocess
+import sys
+
+import pytest
 
 from test_web import H, post, signed_in
 
@@ -34,9 +39,29 @@ def test_admin_cannot_lock_themselves_out(client):
 
 def test_registration_can_be_closed(client, monkeypatch):
     from config import Config
-    monkeypatch.setattr(Config, 'ALLOW_REGISTRATION', False)
+    monkeypatch.setattr(Config, 'REGISTRATION', 'closed')
     r = post(client, '/api/v1/register', {'name': 'Sam', 'email': 'sam@example.com'})
     assert r.status_code == 403
+
+
+def test_health_says_only_that_the_server_is_online(client):
+    for path in ('/health', '/api/v1/health'):
+        r = client.get(path)
+        assert r.status_code == 200 and r.get_json() == {'status': 'healthy'}
+    assert client.get('/api/v1/features').status_code == 401
+    signed_in(client)
+    f = client.get('/api/v1/features').get_json()
+    assert f['version'] and f['registration']['open'] and 'registered_users' not in f
+
+
+@pytest.mark.parametrize('value, mode', [('true', 'open'), ('Yes', 'open'), ('apps', 'apps'), (' Apps ', 'apps'),
+                                         ('false', 'closed'), ('app', 'closed'), ('', 'closed')])
+def test_who_can_register_is_read_from_the_settings(value, mode):
+    env = {**os.environ, 'ALLOW_REGISTRATION': value}
+    done = subprocess.run([sys.executable, '-c', 'from config import Config; print(Config.REGISTRATION)'],
+                          cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), env=env,
+                          capture_output=True, text=True)
+    assert done.stdout.split()[-1:] == [mode], done.stdout + done.stderr
 
 
 def test_settings_and_tools_are_admin_only(client):

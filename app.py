@@ -239,6 +239,7 @@ def create_app(config_class=Config):
         'api.admin_clear_smtp',
         'api.admin_get_class_limits',
         'api.admin_set_class_limits',
+        'api.features',
         'api.apsides',
         'api.next_apsides',
         'api.lunations',
@@ -300,6 +301,10 @@ def create_app(config_class=Config):
         limiter.limit(
             _per_user_limit('per_minute', config_class.RATE_LIMIT_PER_MINUTE)
         )(app.view_functions['api.calculate'])
+
+        # Uptime monitors and connected apps ask for these all day, and neither costs anything
+        for _endpoint in ('api.ping', 'api.health', 'api.features'):
+            limiter.exempt(app.view_functions[_endpoint])
 
         if account_store is not None and config_class.STORE_RATE_LIMIT_EXEMPT:
             limiter.exempt(store_api)

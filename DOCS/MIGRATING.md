@@ -155,4 +155,4 @@ copy from SQLite to MySQL. The installer won't do it unasked (see `--switch-to-m
 - The domain-registration pages (`registrations.php`, `register-domain.php`,
   `register-key.php`, `portal-domain.php`). They called API endpoints that no longer existed.
 - The marketing landing page (`landing.php`). Signed-out visitors see the login page, with a
-  link to create an account (turn that off with `ALLOW_REGISTRATION=false`).
+  link to create an account (turn that off with `ALLOW_REGISTRATION=apps`, which still lets connected apps sign people up, or `false`).

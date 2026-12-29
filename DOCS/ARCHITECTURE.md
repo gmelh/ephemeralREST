@@ -754,7 +754,7 @@ Routes are organised in this order in `routes.py`:
 | First-run setup | `GET /setup/status`, `POST /setup` |
 | Registration | `POST /register`, `GET /register/verify` |
 | Login / auth | `POST /login`, `POST /login/2fa`, `POST /password/forgot`, `POST /password/set` |
-| Infrastructure | `GET /ping`, `GET /health`, `GET /cache/stats`, `POST /cache/cleanup` |
+| Infrastructure | `GET /ping`, `GET /health`, `GET /features`, `GET /cache/stats`, `POST /cache/cleanup` |
 | Location | `GET /autocomplete`, `POST /locations/resolve` |
 | Charts | `POST /calculate`, `GET /chart/<id>` |
 | Derived charts | `/chart/<id>/progressions`, `/solar-arc`, `/solar-return`, `/lunar-return`, `/derived` |

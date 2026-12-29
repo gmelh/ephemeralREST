@@ -105,7 +105,7 @@ def admin_settings():
         'session_max_hours':     Config.SESSION_MAX_HOURS,
         'trusted_device_days':   Config.TRUSTED_DEVICE_DAYS,
         'allow_admin_promotion': Config.ALLOW_ADMIN_PROMOTION,
-        'allow_registration':    Config.ALLOW_REGISTRATION,
+        'registration':          Config.REGISTRATION,
         'rate_limiting':         Config.RATE_LIMIT_ENABLED,
         'cors_origins':          Config.CORS_ORIGINS,
         'store_enabled':         Config.STORE_ENABLED,

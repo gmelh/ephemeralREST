@@ -74,9 +74,36 @@ r = client.post('/password/forgot', json={'email': 'ann@example.com', 'links': {
 assert r.status_code == 422; ok("a reset link to anywhere else is refused")
 r = client.post('/password/forgot', json={'email': 'ann@example.com'}); assert last_link().startswith('https://portal.example.org/'); ok('without links, the portal')
 
-print('health')
-reg = client.get('/health').get_json()['registration']; assert reg == {'open': True, 'app_links': True, 'complete': True, 'email_delivery': True}, reg
-ok('registration flags')
+print('health and features')
+r = client.get('/health'); assert r.status_code == 200 and r.get_json() == {'status': 'healthy'}, r.get_json()
+ok('/health says only that the server is online')
+flags = {'open': True, 'public': True, 'app_links': True, 'complete': True, 'email_delivery': True}
+assert client.get('/features').status_code == 401
+r = client.get('/features', headers=S); assert r.get_json()['registration'] == flags, r.get_json()
+assert '@' not in r.get_data(as_text=True); ok('/features needs a key, and gives the registration flags and no accounts')
+
+print('who may register')
+from config import Config
+def sign_up(email, headers=None, **more):
+    return client.post('/register', json={'name': 'Eve', 'email': email, **more}, headers=headers or {})
+Config.REGISTRATION = 'apps'
+n = len(SENT)
+assert sign_up('eve@example.com').status_code == 403 and sign_up('eve@example.com', H).status_code == 403
+assert sign_up('eve@example.com', {'X-API-Key': 'eph_not_a_key_at_all'}).status_code == 401
+assert len(SENT) == n and db.get_api_key_by_identifier('eve@example.com') is None; ok('connected apps only: refused without a domain key, and nothing is made or sent')
+import web
+with client.application.test_request_context('/'):
+    assert web._public_config()['allow_registration'] is False
+ok("the web app doesn't offer to create an account")
+r = client.get('/features', headers=S); assert r.get_json()['registration'] == {**flags, 'public': False}
+r = sign_up('eve@example.com', S, links=L); assert r.status_code == 201, r.get_json()
+r = client.post('/register/complete', json={'token': last_link().split('t=')[1], 'password': 'correct horse'}, headers=S)
+assert r.status_code == 200 and r.get_json()['api_key']; ok('a connected app signs someone up, start to finish')
+assert client.post('/login', json={'email': 'eve@example.com', 'password': 'correct horse'}).status_code == 200
+Config.REGISTRATION = 'closed'
+assert sign_up('fay@example.com', S, links=L).status_code == 403
+assert client.get('/features', headers=S).get_json()['registration'] == {**flags, 'open': False, 'public': False}; ok('closed: refused for apps too, and /features says so')
+Config.REGISTRATION = 'open'
 
 print('rotate')
 n = len(SENT)

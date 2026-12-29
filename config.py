@@ -184,7 +184,10 @@ TWO_FACTOR_CODE_EXPIRY_MINUTES=10
 # root), and links in emails point here.
 PUBLIC_URL=http://localhost:5000
 
-# Whether anyone may create an account from the web app's Register page.
+# Who may create an account:
+#   true   anyone, from the web app's Register page or a connected app
+#   apps   connected apps only: sign-ups that come with a site's domain key
+#   false  nobody (administrators can still add keys)
 ALLOW_REGISTRATION=true
 
 # Signed-in browsers: logged out after this many idle seconds, and after
@@ -348,7 +351,10 @@ class Config:
     # Web app (web.py). PUBLIC_URL is the one address everything lives at —
     # the web app, the API under /api/v1, and the links in emails.
     PUBLIC_URL         = os.environ.get('PUBLIC_URL', '').strip().rstrip('/')
-    ALLOW_REGISTRATION = os.environ.get('ALLOW_REGISTRATION', 'true').strip().lower() in ('true', '1', 'yes')
+    # Who may create an account: 'open' (anyone), 'apps' (only connected apps, with their
+    # domain key) or 'closed'. Anything that isn't recognised is closed.
+    REGISTRATION = {'true': 'open', '1': 'open', 'yes': 'open', 'apps': 'apps'}.get(
+        os.environ.get('ALLOW_REGISTRATION', 'true').strip().lower(), 'closed')
     # Signed-in browsers: idle timeout (seconds, renewed on use) and the most
     # a session can last before logging in again (hours).
     SESSION_TIMEOUT    = int(os.environ.get('SESSION_TIMEOUT', '1800'))

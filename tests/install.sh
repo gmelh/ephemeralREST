@@ -658,7 +658,7 @@ EOF
 
 # Your own settings. Anything ephemeralREST understands can go here, for example:
 # SITE_NAME=ephemeralREST
-# ALLOW_REGISTRATION=true
+# ALLOW_REGISTRATION=true     (apps: only connected apps can sign people up; false: nobody)
 # ALLOW_ADMIN_PROMOTION=true
 # CORS_ORIGINS=https://your-site.example.com
 # RATE_LIMIT_PER_MINUTE=10

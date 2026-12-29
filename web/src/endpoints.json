@@ -4,7 +4,17 @@
     "method": "GET",
     "path": "/health",
     "label": "Health Check",
-    "desc": "Returns API server status, supported house systems, and server time.",
+    "desc": "Says whether the server is online, and nothing else. No key needed.",
+    "body": null,
+    "path_params": [],
+    "params": []
+  },
+  {
+    "group": "Health",
+    "method": "GET",
+    "path": "/features",
+    "label": "Features",
+    "desc": "What this server supports: version, bodies, house systems, ayanamsas and whether connected apps can sign people up.",
     "body": null,
     "path_params": [],
     "params": []

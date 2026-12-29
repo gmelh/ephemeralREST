@@ -24,7 +24,7 @@ export function Settings() {
           ['Cities imported', s.cities_imported === null ? '—' : s.cities_imported.toLocaleString(), '`ephemeral import-cities`'],
           ['Ephemeris files', s.ephemeris_files.length ? <span class="mono">{s.ephemeris_files.join(', ')}</span> : <span class="muted">none found</span>, '`ephemeral fetch-ephemeris`'],
           ['Email', onOff(s.email_configured), 'the Email page'],
-          ['Anyone can register', onOff(s.allow_registration), 'ALLOW_REGISTRATION'],
+          ['Who can create an account', { open: 'Anyone', apps: 'Connected apps only', closed: 'Nobody' }[s.registration], 'ALLOW_REGISTRATION (true, apps or false)'],
           ['Admins can make admins', onOff(s.allow_admin_promotion), 'ALLOW_ADMIN_PROMOTION'],
           ['Rate limiting', onOff(s.rate_limiting), 'RATE_LIMIT_ENABLED'],
           ['Signed out after idle', `${Math.round(s.session_timeout / 60)} minutes`, 'SESSION_TIMEOUT (seconds)'],

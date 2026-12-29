@@ -1,6 +1,6 @@
 /** The administrator's home: is the server healthy, and what's in it. */
 
-import { api, type Health, type KeyRecord } from '../api';
+import { api, type Features, type KeyRecord } from '../api';
 import { config } from '../config';
 import { Link } from '../router';
 import { Loading, PageHeader, useLoad } from '../ui';
@@ -19,7 +19,8 @@ const STAT_LABELS: Array<[string, string]> = [
 ];
 
 export function Dashboard() {
-  const [health] = useLoad(() => api<Health>('/health'), []);
+  const [health] = useLoad(() => api<{ status: string }>('/health'), []);
+  const [features] = useLoad(() => api<Features>('/features'), []);
   const [stats] = useLoad(() => api<Stats>('/cache/stats'), []);
   const [keys] = useLoad(() => api<{ keys: KeyRecord[] }>('/admin/keys?inactive=1'), []);
 
@@ -47,14 +48,14 @@ export function Dashboard() {
       <div class="columns">
         <div class="card">
           <h2 class="card__title">Server</h2>
-          <Loading result={health}>{() => health.state === 'ready' && (
+          <Loading result={features}>{() => features.state === 'ready' && (
             <dl class="facts">
               <div><dt>Address</dt><dd class="mono">{config.public_url || location.origin}</dd></div>
               <div><dt>API</dt><dd class="mono">{(config.public_url || location.origin) + '/api/v1'}</dd></div>
-              <div><dt>Version</dt><dd>{health.data.version}</dd></div>
-              <div><dt>Server time</dt><dd class="mono">{health.data.timestamp.replace('T', ' ').slice(0, 19)}</dd></div>
-              <div><dt>Bodies</dt><dd>{health.data.celestial_bodies?.length ?? '—'}</dd></div>
-              <div><dt>House systems</dt><dd>{health.data.supported_house_systems?.length ?? '—'}</dd></div>
+              <div><dt>Version</dt><dd>{features.data.version}</dd></div>
+              <div><dt>Server time</dt><dd class="mono">{features.data.server_time.replace('T', ' ').slice(0, 19)}</dd></div>
+              <div><dt>Bodies</dt><dd>{features.data.celestial_bodies?.length ?? '—'}</dd></div>
+              <div><dt>House systems</dt><dd>{features.data.supported_house_systems?.length ?? '—'}</dd></div>
             </dl>
           )}</Loading>
         </div>

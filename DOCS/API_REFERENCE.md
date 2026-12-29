@@ -359,20 +359,36 @@ curl https://api.yourdomain.com/ping
 
 #### `GET /health`
 
-Requires authentication. Returns the server status and basic information about the running instance. Use this to confirm the API is reachable and your key is valid.s.
+No authentication required, and no rate limit. Says whether the server is online, and nothing else.
 
 ```bash
 curl https://api.yourdomain.com/health
 ```
 
 ```json
+{ "status": "healthy" }
+```
+
+#### `GET /features`
+
+What this server supports, for connected apps. Needs an API key (any kind), and isn't rate limited. Before version 1.4.3, `/health` gave this without a key.
+
+```bash
+curl https://api.yourdomain.com/features -H "X-API-Key: eph_your_key_here"
+```
+
+```json
 {
-  "status": "ok",
-  "timestamp": "2026-03-21T12:00:00",
+  "version": "1.4.3",
+  "server_time": "2026-03-21T12:00:00",
+  "celestial_bodies": ["sun", "moon", "..."],
   "supported_house_systems": ["placidus", "koch", "whole_sign", "..."],
-  "registered_users": ["cosmobiology.online", "mindforce"]
+  "ayanamsas": ["lahiri", "krishnamurti", "fagan_bradley", "raman"],
+  "registration": { "open": true, "public": false, "app_links": true, "complete": true, "email_delivery": true }
 }
 ```
+
+`registration.open` says whether an app with a domain key can sign people up, and `registration.public` whether anyone can without one.
 
 ---
 
@@ -1499,7 +1515,15 @@ Do not retry immediately. Wait for the relevant window to reset. If you need hig
 
 #### `POST /register`
 
-Register for an account. No authentication required.
+Register for an account. Who can use it depends on the server's `ALLOW_REGISTRATION` setting:
+
+| `ALLOW_REGISTRATION` | Who can register |
+|---|---|
+| `true` (default) | Anyone. No authentication required |
+| `apps` | Only connected apps: the request needs the `X-API-Key` of a site's domain key. The web app's **Create an account** link goes away |
+| `false` | Nobody. Administrators can still add keys |
+
+Otherwise the answer is `403`. Existing accounts aren't affected, and a sign-up that has already had its email can still be finished.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -1621,11 +1645,7 @@ could take the account over. Removing the admin's permission puts ephemeralREST 
 at once. An admin can move an account to a site with `PUT /admin/keys/{id}/home
 {"home_key_id": 12}` or `key_manager.py set-home`.
 
-`GET /health` tells apps what's supported:
-
-```json
-"registration": { "open": true, "app_links": true, "complete": true, "email_delivery": true }
-```
+`GET /features`, with the domain key, tells apps what's supported (`registration`).
 
 ---
 
@@ -1813,7 +1833,8 @@ admin address. Without `ADMIN_URL`, administration answers at any address, as be
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/health` | Server status |
+| `GET` | `/health` | Whether the server is online |
+| `GET` | `/features` | What the server supports (needs a key) |
 | `GET` | `/cache/stats` | Cache statistics |
 | `POST` | `/cache/cleanup` | Evict stale cache entries |
 | `POST` | `/locations/resolve` | Resolve place to coordinates |
