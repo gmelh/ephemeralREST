@@ -46,6 +46,9 @@ some-parent-dir/
 
 ### If MySQL is running directly on this VPS (not a separate managed database)
 
+> The installer does all of this for you, without opening MySQL to the internet: see
+> [Using MySQL on this server](../install/README.md#using-mysql-on-this-server). These steps are for a manual setup.
+
 A container's "localhost" is itself, not the host machine — the API
 container needs a specific route to reach MySQL on the host:
 

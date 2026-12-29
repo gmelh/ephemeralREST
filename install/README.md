@@ -92,10 +92,39 @@ encrypted with it; a backup is useless without it. The installer keeps it when r
 Any setting ephemeralREST understands can go in `.env` (see the examples at the end of the
 file), followed by `ephemeral restart`. Email (SMTP) is set up in the web app, under Email.
 
+## Using MySQL on this server
+
+marketREST, searchREST and other services that check their API keys in ephemeralREST's database need it
+to be MySQL. The installer can set MySQL up for you:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gmelh/ephemeralREST/main/install/install.sh | sudo bash -s -- \
+  --domain api.example.com --install-mysql
+```
+
+Or run it without options, and answer `local` when it asks about MySQL. It:
+
+- installs Ubuntu's MySQL (Debian's MariaDB), or uses the one that's already here
+- makes the database and a user with a random password, which it keeps in `.env`
+- makes MySQL listen on 172.31.250.1, an address that only this server and its containers can reach. MySQL
+  isn't open to the internet, whatever the firewall does
+- includes the database in the daily backup, and in `ephemeral backup` and `ephemeral restore`.
+
+Other services use the `MYSQL_` settings in `.env`. Give each its own MySQL user (marketREST's installer
+makes one). To look around, run `sudo mysql`.
+
+**Moving to a new server.** Copy a backup and the `SECRET_KEY=` line of the old `.env`. On the new server, put
+that line in `/opt/ephemeral/.env`, run the installer with `--install-mysql`, then restore the backup:
+
+```sh
+sudo ephemeral restore /root/ephemeral-DATE.sql.gz
+```
+
+An install that uses SQLite isn't moved to MySQL unless you add `--switch-to-mysql`, and its data isn't copied.
+
 ## Using MySQL (Vultr Managed MySQL)
 
-ephemeralREST keeps its data in a built-in SQLite database unless you give it a MySQL one. For a
-managed database, such as Vultr Managed MySQL:
+For a managed database, such as Vultr Managed MySQL:
 
 1. **Create the database.** On the database's page in the Vultr console, under
    *Users & Databases*, add a database (`ephemeral`, say) and, if you like, a user of its own.
@@ -144,7 +173,7 @@ again with the new `--mysql-...` option, so it's checked before it's used.
   names the host. Without a CA, it's `REQUIRED`: encrypted, but not checked. ephemeralREST
   refuses to start, rather than run unencrypted, if the server doesn't offer TLS.
 - **Backups.** Vultr backs managed databases up automatically (with point-in-time recovery on
-  every plan but Hobbyist), so `ephemeral backup` has nothing to do for MySQL and says so. For a copy of your own, use `mysqldump` (see
+  every plan but Hobbyist), so `ephemeral backup` has nothing to do for a managed database, and says so. For a copy of your own, use `mysqldump` (see
   [MIGRATING.md](../DOCS/MIGRATING.md)).
 - **An existing SQLite install** isn't moved to MySQL just because you give `--mysql-host`:
   the data (accounts, keys, settings) isn't copied, so the installer stops and explains. Add
@@ -161,7 +190,7 @@ curl -fsSL .../install.sh | sudo bash -s -- --domain astro.example.com --email y
 certificate notices), `--google-key` (look places up with Google Maps instead of offline),
 `--dir`, `--image`, `--caddy-extra FILE` (extra lines for its sites, such as a `tls` block),
 `--edge-script FILE` (a local copy of the shared Caddy's script; it's still checked against its
-SHA-256), `--mysql-host`, `--mysql-port`, `--mysql-user`, `--mysql-password-file`,
+SHA-256), `--install-mysql`, `--mysql-host`, `--mysql-port`, `--mysql-user`, `--mysql-password-file`,
 `--mysql-database`, `--mysql-ca`, `--mysql-ssl-mode` and `--switch-to-mysql` (see above),
 `--no-data` (don't download the ephemeris files or cities list), `--yes` (no
 questions), `--skip-dns-check`, `--dry-run` (write the files only). Running the installer again
@@ -188,7 +217,7 @@ networks:
     external: true
 ```
 
-To use a MySQL database instead of SQLite, see [Using MySQL](#using-mysql-vultr-managed-mysql). See
+To use MySQL instead of SQLite, see [Using MySQL on this server](#using-mysql-on-this-server). See
 [`../deploy/two-service/`](../deploy/two-service/) for the older two-container setup.
 
 ## For maintainers

@@ -1,0 +1,61 @@
+# Runs the installer with --install-mysql on a real Ubuntu server (GitHub's), with systemd and ufw.
+# It's apart from CI so that a problem with a download can't hold up a release.
+name: MySQL install
+
+on:
+  push:
+    branches: [main]
+    paths: ["install/install.sh", ".github/workflows/mysql-install.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -t ephemeralrest:ci .
+      - name: Start without the MySQL that GitHub adds to its servers
+        run: |
+          sudo systemctl stop mysql || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q 'mysql-*' > /dev/null
+          sudo rm -rf /etc/mysql /var/lib/mysql
+          sudo ufw allow 22/tcp && sudo ufw --force enable
+      - name: Install
+        run: |
+          echo '127.0.0.1 api.example.test' | sudo tee -a /etc/hosts
+          echo insecure | sudo tee /root/.curlrc
+          echo 'tls internal' > /tmp/tls.caddy
+          sudo HOME=/root bash install/install.sh --yes --domain api.example.test --install-mysql \
+            --image ephemeralrest:ci --no-data --skip-dns-check --caddy-extra /tmp/tls.caddy
+      - name: It answers, and MySQL is private
+        run: |
+          curl -fsSk https://api.example.test/api/v1/ping
+          sudo ephemeral check-db
+          sudo ss -ltn | grep '172.31.250.1:3306'
+          for address in $(hostname -I); do
+            case $address in 172.31.250.1|*:*) continue ;; esac
+            if timeout 3 bash -c "</dev/tcp/$address/3306" 2>/dev/null; then echo "MySQL is open on $address"; exit 1; fi
+          done
+      - name: Running it again changes nothing
+        run: |
+          before=$(sudo cat /opt/ephemeral/.env)
+          sudo HOME=/root bash install/install.sh --yes --image ephemeralrest:ci --no-data --skip-dns-check
+          [ "$before" = "$(sudo cat /opt/ephemeral/.env)" ]
+      - name: Backup and restore
+        run: |
+          sudo ephemeral backup
+          file=$(sudo sh -c 'ls /opt/ephemeral/backups/*.sql.gz')
+          echo restore | sudo ephemeral restore "$file"
+          sudo ephemeral check-db
+      - name: Docker and MySQL come back in either order
+        run: |
+          sudo systemctl stop docker.socket docker mysql
+          sudo ip link delete "$(ip -o address | awk '/172.31.250.1\//{print $2}')" || true
+          sudo systemctl start mysql
+          sudo systemctl start docker
+          for _ in $(seq 1 30); do curl -fsSk https://api.example.test/api/v1/ping && exit 0; sleep 2; done
+          exit 1

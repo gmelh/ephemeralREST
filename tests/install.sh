@@ -22,6 +22,10 @@
 #                               only there (none: it's on the main address, as before)
 #   --email you@example.com     for certificate expiry notices from Let's Encrypt
 #   --google-key KEY            look places up with Google Maps (otherwise offline, from the cities list)
+#   --install-mysql             use MySQL on this server: installs it if it isn't here, makes the
+#                               database and its user, and backs it up daily. Only containers on
+#                               this server can reach it (--mysql-database and --mysql-user name
+#                               them; both are ephemeral otherwise)
 #   --mysql-host HOST           use a MySQL database (e.g. Vultr Managed MySQL) instead of the
 #                               built-in SQLite one. The connection is checked before starting.
 #   --mysql-port PORT           (default 3306; Vultr's is on the database's page)
@@ -72,6 +76,10 @@ EDGE_VERSION="0.1.0"
 EDGE_SHA256="e52391e30d05f40ff1c0c42074e36c4658f9892d0be76277d058d7a6cb066bef"
 EDGE_URL="https://getstudioapps.com/edge/edge-${EDGE_VERSION}.sh"
 STUDIOAPPS=/usr/local/bin/studioapps
+
+# This server's own address on the shared Caddy's network, which is always 172.31.250.0/24. MySQL on
+# this server (--install-mysql) listens there, where containers can reach it and the internet can't.
+HOST_ON_NETWORK="172.31.250.1"
 EDGE_DIR="${STUDIOAPPS_EDGE_DIR:-/opt/studioapps/edge}"
 EDGE_CONTAINER="studioapps-edge"
 EDGE_IP="172.31.250.2"   # fixed by studio-edge; the app trusts forwarded addresses from here only
@@ -104,7 +112,7 @@ valid_domain() {
   [[ $1 =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]
 }
 
-usage() { sed -n '2,50p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,53p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 
 edge_running() {
   command -v docker >/dev/null 2>&1 &&
@@ -118,7 +126,7 @@ parse_args() {
   DOMAIN=""; ADMIN_DOMAIN=""; ACME_EMAIL=""; DIR=""; IMAGE=""; YES=0; DRY_RUN=0; SKIP_DNS=0
   GOOGLE_KEY=""; NO_DATA=0; EDGE_SCRIPT=""; CADDY_EXTRA=""
   MYSQL_HOST=""; MYSQL_PORT=""; MYSQL_USER=""; MYSQL_PASSWORD=""; MYSQL_DATABASE=""
-  MYSQL_CA_FILE=""; MYSQL_SSL_MODE=""; SWITCH_TO_MYSQL=0; local password_file=""
+  MYSQL_CA_FILE=""; MYSQL_SSL_MODE=""; SWITCH_TO_MYSQL=0; LOCAL_MYSQL=0; local password_file=""
   while [ $# -gt 0 ]; do
     case $1 in
       --domain) DOMAIN=${2:-}; shift 2 ;;
@@ -135,6 +143,7 @@ parse_args() {
       --mysql-database) MYSQL_DATABASE=${2:-}; shift 2 ;;
       --mysql-ca) MYSQL_CA_FILE=${2:-}; shift 2 ;;
       --mysql-ssl-mode) MYSQL_SSL_MODE=$(printf '%s' "${2:-}" | tr '[:lower:]-' '[:upper:]_'); shift 2 ;;
+      --install-mysql) LOCAL_MYSQL=1; shift ;;
       --switch-to-mysql) SWITCH_TO_MYSQL=1; shift ;;
       --dir) DIR=${2:-}; shift 2 ;;
       --image) IMAGE=${2:-}; shift 2 ;;
@@ -169,7 +178,10 @@ parse_args() {
     *) die "--mysql-ssl-mode: use VERIFY_CA, VERIFY_IDENTITY, REQUIRED, PREFERRED or DISABLED" ;;
   esac
   if [ -n "$MYSQL_PORT" ] && ! [[ $MYSQL_PORT =~ ^[0-9]{1,5}$ ]]; then die "--mysql-port: $MYSQL_PORT isn't a port number"; fi
-  WANT_MYSQL=0
+  if [ "$LOCAL_MYSQL" -eq 1 ] && [ -n "$MYSQL_HOST$MYSQL_PORT$MYSQL_PASSWORD$MYSQL_CA_FILE" ]; then
+    die "--install-mysql is for MySQL on this server. For a MySQL server you already have, leave it out and use --mysql-host."
+  fi
+  WANT_MYSQL=$LOCAL_MYSQL
   if [ -n "$MYSQL_HOST$MYSQL_USER$MYSQL_DATABASE$MYSQL_CA_FILE" ] || [ "$SWITCH_TO_MYSQL" -eq 1 ]; then WANT_MYSQL=1; fi
 }
 
@@ -323,9 +335,11 @@ choose_database() {
   step "The database"
   if [ "$DB_TYPE" != mysql ] && [ "$EXISTING" -eq 0 ] && [ "$YES" -eq 0 ] && has_tty; then
     say "ephemeralREST keeps its data in a built-in SQLite database, in $DIR/data."
-    say "It can use a MySQL database instead, such as Vultr Managed MySQL."
-    MYSQL_HOST=$(ask "MySQL host (optional — press Enter for the built-in database)" "")
-    if [ -n "$MYSQL_HOST" ]; then DB_TYPE=mysql; fi
+    say "It can use MySQL instead, which marketREST and other services that share its API keys need."
+    say "Type ${bold}local${reset} to have MySQL installed on this server, or the host of one you have (e.g. Vultr Managed MySQL)."
+    MYSQL_HOST=$(ask "MySQL: local, or a host (optional — press Enter for the built-in database)" "")
+    if [ "$(printf '%s' "$MYSQL_HOST" | tr '[:upper:]' '[:lower:]')" = "local" ]; then MYSQL_HOST=""; LOCAL_MYSQL=1; fi
+    if [ -n "$MYSQL_HOST" ] || [ "$LOCAL_MYSQL" -eq 1 ]; then DB_TYPE=mysql; fi
   fi
   if [ "$DB_TYPE" != mysql ]; then ok "Built-in (SQLite), in $DIR/data"; return; fi
 
@@ -334,6 +348,24 @@ choose_database() {
     die "This install keeps its data in SQLite ($DIR/data/ephemeral.db). Moving to MySQL starts with
 an empty database: accounts, keys and settings aren't copied. To do it anyway, add --switch-to-mysql
 (the SQLite file is kept). To keep the data, install fresh with MySQL and set it up again."
+  fi
+
+  if [ "$LOCAL_MYSQL" -eq 1 ] && [ -n "$MYSQL_HOST" ] && [ "$MYSQL_HOST" != "$HOST_ON_NETWORK" ]; then
+    die "This install already uses the MySQL server at $MYSQL_HOST. Its data isn't moved to a MySQL on this server."
+  fi
+  if [ "$MYSQL_HOST" = "$HOST_ON_NETWORK" ]; then LOCAL_MYSQL=1; fi
+  if [ "$LOCAL_MYSQL" -eq 1 ]; then
+    MYSQL_HOST=$HOST_ON_NETWORK
+    MYSQL_PORT=${MYSQL_PORT:-3306}
+    MYSQL_USER=${MYSQL_USER:-ephemeral}
+    MYSQL_DATABASE=${MYSQL_DATABASE:-ephemeral}
+    MYSQL_SSL_MODE=${MYSQL_SSL_MODE:-PREFERRED}   # it never leaves this server
+    if [ -z "$MYSQL_PASSWORD" ]; then MYSQL_PASSWORD="My-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"; fi
+    [[ $MYSQL_USER =~ ^[A-Za-z0-9_]{1,32}$ ]] || die "\"$MYSQL_USER\" can't be used as the MySQL user: use letters, digits and _."
+    [[ $MYSQL_DATABASE =~ ^[A-Za-z0-9_]{1,64}$ ]] || die "\"$MYSQL_DATABASE\" can't be used as the database: use letters, digits and _."
+    [[ $MYSQL_PASSWORD != *[\'\\]* ]] || die "The MySQL password in $DIR/.env has a ' or a \\ in it. Choose one without."
+    ok "MySQL on this server, database $MYSQL_DATABASE"
+    return
   fi
 
   local interactive=0
@@ -390,6 +422,97 @@ an empty database: accounts, keys and settings aren't copied. To do it anyway, a
     DISABLED) tls="not encrypted" ;;
   esac
   ok "MySQL: $MYSQL_USER@$MYSQL_HOST:$MYSQL_PORT/$MYSQL_DATABASE ($tls)"
+}
+
+# MySQL's administrator signs in through its socket: root needs no password on Ubuntu and Debian.
+mysql_root() {
+  local client=mysql
+  command -v mysql >/dev/null 2>&1 || client=mariadb
+  "$client" --no-defaults --protocol=socket --user=root --batch --skip-column-names "$@"
+}
+
+wait_for_mysql() {
+  local i
+  for i in $(seq 1 30); do
+    if mysql_root -e 'SELECT 1' >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# Install MySQL if it isn't here, and make ephemeralREST's database and user. Running it again puts
+# right whatever is missing, and changes nothing else.
+set_up_local_mysql() {
+  [ "$LOCAL_MYSQL" -eq 1 ] || return 0
+  step "MySQL on this server"
+  if [ "$DRY_RUN" -eq 1 ]; then say "${dim}(dry run: would install MySQL and make the database)${reset}"; return; fi
+  local log=/tmp/ephemeral-mysql-install.log package=mysql-server conf bind keys
+  if ! command -v mysqld >/dev/null 2>&1 && ! command -v mariadbd >/dev/null 2>&1; then
+    command -v apt-get >/dev/null 2>&1 || die "MySQL can only be installed for you on Ubuntu and Debian. Install it yourself, then use --mysql-host."
+    say "Installing MySQL (a minute or two)..."
+    apt-get update -qq >"$log" 2>&1 || true
+    # Debian has MariaDB instead, which works the same way.
+    if [ -z "$(apt-cache policy mysql-server 2>/dev/null | sed -n 's/^ *Candidate: *//p' | grep -v '(none)' || true)" ]; then
+      package='default-mysql-server'
+    fi
+    DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y "$package" >>"$log" 2>&1 \
+      || die "Installing MySQL failed. Details: $log"
+  fi
+  if [ -e /etc/mysql/FROZEN ] || [ -L /etc/mysql/FROZEN ]; then
+    die "This server has data in /var/lib/mysql from another version of MySQL or MariaDB, so Ubuntu won't start
+MySQL. /etc/mysql/FROZEN explains it. If you don't need that data, move it away, then run this again:
+  sudo apt-get purge -y 'mysql-server*' && sudo mv /var/lib/mysql /var/lib/mysql.old && sudo rm -f /etc/mysql/FROZEN"
+  fi
+  systemctl enable --now mysql >/dev/null 2>&1 || systemctl enable --now mariadb >/dev/null 2>&1 || true
+  wait_for_mysql || die "Couldn't sign in to MySQL on this server as its administrator (sudo mysql).
+If it's stopped, start it: systemctl start mysql. If root has a MySQL password here, make the database
+and a user yourself, and use --mysql-host."
+
+  # The keys in a database can only be read with the SECRET_KEY they were saved with.
+  keys=$(mysql_root -e "SELECT COUNT(*) FROM \`$MYSQL_DATABASE\`.api_keys" 2>/dev/null || echo 0)
+  if [ "$EXISTING" -eq 0 ] && [ "$keys" -gt 0 ]; then
+    die "The MySQL database $MYSQL_DATABASE already has accounts in it, from an earlier ephemeralREST. They need its
+SECRET_KEY. Put the old line, SECRET_KEY=..., in $DIR/.env, then run this again. To start afresh
+instead, use another database: --mysql-database NAME. Nothing has been changed."
+  fi
+
+  # Listen where the containers are, as well as wherever it listens now. That address only exists
+  # once Docker has started, which is after MySQL when the server restarts, so allow for that.
+  bind=$(mysql_root -e 'SELECT @@bind_address')
+  case ",$bind," in
+    *",$HOST_ON_NETWORK,"*|*",*,"*|*",0.0.0.0,"*|*",::,"*|",,"|",NULL,") ;;
+    *)
+      printf '# MySQL listens on an address that Docker makes later (ephemeralREST, --install-mysql).\nnet.ipv4.ip_nonlocal_bind = 1\n' \
+        > /etc/sysctl.d/60-ephemeral-mysql.conf
+      sysctl -q -w net.ipv4.ip_nonlocal_bind=1 || die "Couldn't change net.ipv4.ip_nonlocal_bind, which MySQL needs to listen for containers."
+      conf=/etc/mysql/mysql.conf.d
+      if [ ! -d "$conf" ]; then conf=/etc/mysql/mariadb.conf.d; fi
+      [ -d "$conf" ] || die "Couldn't find MySQL's settings folder (/etc/mysql/mysql.conf.d)."
+      printf '# Written by the ephemeralREST installer. %s is this server, on the containers'"'"' network.\n[mysqld]\nbind-address = %s,%s\n' \
+        "$HOST_ON_NETWORK" "$bind" "$HOST_ON_NETWORK" > "$conf/zz-ephemeral.cnf"
+      systemctl restart mysql >/dev/null 2>&1 || systemctl restart mariadb >/dev/null 2>&1 || true
+      if ! wait_for_mysql || [[ ",$(mysql_root -e 'SELECT @@bind_address')," != *",$HOST_ON_NETWORK,"* ]]; then
+        rm -f "$conf/zz-ephemeral.cnf"
+        systemctl restart mysql >/dev/null 2>&1 || systemctl restart mariadb >/dev/null 2>&1 || true
+        die "MySQL wouldn't listen on $HOST_ON_NETWORK, so that was undone. This needs MySQL 8 or MariaDB 10.11, or newer.
+To see why: journalctl -u mysql -n 50"
+      fi ;;
+  esac
+  MYSQL_PORT=$(mysql_root -e 'SELECT @@port')
+
+  # On stdin, so the password never shows in the process list. This user can only sign in from
+  # the containers' network.
+  mysql_root <<EOF || die "Couldn't make the database and its user. MySQL's message is above."
+CREATE DATABASE IF NOT EXISTS \`$MYSQL_DATABASE\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$MYSQL_USER'@'172.31.250.%' IDENTIFIED BY '$MYSQL_PASSWORD';
+ALTER USER '$MYSQL_USER'@'172.31.250.%' IDENTIFIED BY '$MYSQL_PASSWORD';
+GRANT ALL PRIVILEGES ON \`$MYSQL_DATABASE\`.* TO '$MYSQL_USER'@'172.31.250.%';
+EOF
+  if command -v ufw >/dev/null 2>&1; then
+    ufw allow from 172.31.250.0/24 to "$HOST_ON_NETWORK" port "$MYSQL_PORT" proto tcp >/dev/null 2>&1 \
+      || warn "Couldn't add a firewall rule. If the connection fails: ufw allow from 172.31.250.0/24 to $HOST_ON_NETWORK port $MYSQL_PORT proto tcp"
+  fi
+  ok "MySQL $(mysql_root -e 'SELECT @@version'), database $MYSQL_DATABASE. Only containers on this server can reach it."
 }
 
 valid_mysql_host() {
@@ -546,7 +669,7 @@ EOF
 # More addresses for this server (e.g. old ones), then re-run the installer:
 # EXTRA_DOMAINS=api.example.com admin.example.com
 # To use MySQL instead of the built-in SQLite database, run the installer again
-# with --mysql-host and friends (see --help): it checks the connection first.
+# with --install-mysql, or --mysql-host and friends (see --help).
 EOF
     fi
   } > "$DIR/.env.new"
@@ -708,6 +831,13 @@ cd "$EPHEMERAL_DIR"
 compose() { docker compose --project-directory "$EPHEMERAL_DIR" "$@"; }
 domain() { sed -n 's/^EPHEMERAL_DOMAIN=//p' .env; }
 app() { compose exec -T app ephemeral "$@"; }
+setting() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "'"; }
+# MySQL that the installer set up on this server (--install-mysql). Its administrator is root, by socket.
+local_mysql() { [ "$(setting DB_TYPE)" = mysql ] && [ "$(setting MYSQL_HOST)" = 172.31.250.1 ]; }
+sql() { if command -v mysql >/dev/null; then mysql --no-defaults -uroot "$@"; else mariadb --no-defaults -uroot "$@"; fi; }
+sql_dump() {
+  if command -v mysqldump >/dev/null; then mysqldump --no-defaults -uroot "$@"; else mariadb-dump --no-defaults -uroot "$@"; fi
+}
 
 usage() {
   cat <<USAGE
@@ -738,11 +868,26 @@ backup() {
   while [ $# -gt 0 ]; do
     case $1 in --keep) keep=$2; shift 2 ;; --quiet) quiet=1; shift ;; *) shift ;; esac
   done
+  stamp=$(date +%Y-%m-%d-%H%M%S)
+  while compgen -G "backups/ephemeral-$stamp.*" >/dev/null; do   # never over an earlier backup
+    sleep 1
+    stamp=$(date +%Y-%m-%d-%H%M%S)
+  done
+  if local_mysql; then
+    file="backups/ephemeral-$stamp.sql.gz"
+    ( umask 077; sql_dump --single-transaction --no-tablespaces "$(setting MYSQL_DATABASE)" | gzip > "$file.part" ) \
+      || { rm -f "$file.part"; echo "The backup failed: MySQL's message is above." >&2; return 1; }
+    mv "$file.part" "$file"
+    if [ "$keep" -gt 0 ]; then
+      find backups -maxdepth 1 -name 'ephemeral-*.sql.gz' | sort -r | tail -n +"$((keep + 1))" | xargs -r rm -f
+    fi
+    [ "$quiet" -eq 1 ] || echo "Backed up to $EPHEMERAL_DIR/$file"
+    return 0
+  fi
   if grep -q '^DB_TYPE=mysql' .env; then
     [ "$quiet" -eq 1 ] || echo "The database is MySQL: it's backed up by your MySQL provider (Vultr Managed MySQL does it automatically), or with mysqldump. Nothing else needs a backup: the ephemeris files and cities list can be downloaded again."
     return 0
   fi
-  stamp=$(date +%Y-%m-%d-%H%M%S)
   app backup-db "/data/snapshot-$stamp.db" >/dev/null
   file="backups/ephemeral-$stamp.tar.gz"
   local parts=("snapshot-$stamp.db")
@@ -759,12 +904,24 @@ backup() {
 }
 
 restore() {
-  local file=${1:-} work answer
-  [ -f "$file" ] || { echo "Usage: ephemeral restore backups/ephemeral-....tar.gz" >&2; exit 1; }
+  local file=${1:-} work answer kind=tar.gz db
+  if local_mysql; then kind=sql.gz; fi
+  [ -f "$file" ] || { echo "Usage: ephemeral restore $EPHEMERAL_DIR/backups/ephemeral-....$kind" >&2; exit 1; }
+  case $file in *".$kind") ;; *) echo "This install's backups end in .$kind, so it can't use $file" >&2; exit 1 ;; esac
   printf 'This replaces the current database with %s. A backup of the current one is made first.\nType "restore" to continue: ' "$file"
   read -r answer
   [ "$answer" = "restore" ] || { echo "Cancelled."; exit 1; }
   backup
+  if [ "$kind" = sql.gz ]; then
+    gzip -t "$file" || { echo "That file is damaged. Nothing has been changed." >&2; exit 1; }
+    db=$(setting MYSQL_DATABASE)
+    compose stop app
+    sql -e "DROP DATABASE \`$db\`; CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+    gunzip -c "$file" | sql "$db" || { echo "Restoring failed. The backup made just now is in $EPHEMERAL_DIR/backups." >&2; exit 1; }
+    compose start app
+    echo "Restored. Open https://$(domain)"
+    return
+  fi
   work=$(mktemp -d)
   tar -xzf "$file" -C "$work"
   compose stop app
@@ -845,6 +1002,11 @@ check_database() {
   local ip
   ip=$(public_ip)
   warn "ephemeralREST can't use the MySQL database, so it wasn't started."
+  if [ "$LOCAL_MYSQL" -eq 1 ]; then
+    say "MySQL is on this server. If it has a firewall, it must let 172.31.250.0/24 reach $HOST_ON_NETWORK, port $MYSQL_PORT."
+    say "Then run the installer again: it puts right anything that's missing."
+    return 1
+  fi
   say "Check the settings above. On Vultr Managed MySQL, the database's page lists its host, port,"
   say "user and password, and its ${bold}Trusted Sources${reset} must include this server${ip:+ ($ip)}."
   say "The settings are in $DIR/.env; run the installer again with the right --mysql-... options."
@@ -981,7 +1143,9 @@ finish() {
   say ""
   say "  Useful commands:  ephemeral status | logs | update | backup"
   say "  Settings:         $DIR/.env  (then: ephemeral restart)"
-  if [ "$DB_TYPE" = mysql ]; then
+  if [ "$LOCAL_MYSQL" -eq 1 ]; then
+    say "  Your data:        MySQL on this server, database $MYSQL_DATABASE (backed up daily to $DIR/backups)"
+  elif [ "$DB_TYPE" = mysql ]; then
     say "  Your data:        MySQL at $MYSQL_HOST, database $MYSQL_DATABASE (backed up by your provider)"
   else
     say "  Your data:        $DIR/data   (backed up daily to $DIR/backups)"
@@ -1008,6 +1172,7 @@ main() {
   install_docker
   check_ports
   check_dns
+  set_up_local_mysql
   install_edge
   if [ "$OWN_CADDY" -eq 1 ]; then
     move_to_shared_caddy
