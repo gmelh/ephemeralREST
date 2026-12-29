@@ -212,6 +212,7 @@ def create_app(config_class=Config):
         'api.me_rotate',
         'api.me_forget_device',
         'api.me_get_output',
+        'api.me_look',
         'api.admin_get_key_output',
         'api.me_output',
         'api.admin_list_keys',

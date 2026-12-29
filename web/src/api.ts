@@ -46,7 +46,7 @@ export function onSessionEnded(handler: () => void): void {
   onSignedOut = handler;
 }
 
-export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export async function api<T>(path: string, method: Method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -270,11 +270,13 @@ export interface EmailHeader {
   width: number;
 }
 
-/** The look most emails have; same is false when some emails have their own colours or footer. */
+/** The look most emails have; same is false when some emails have their own. */
 export interface EmailLook {
   bg_color: string;
   panel_color: string;
   text_color: string;
+  content_width: number;
+  header_align: string;
   footer_text: string;
   header: EmailHeader | null;
   same: boolean;

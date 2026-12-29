@@ -7,6 +7,7 @@ import type { JSX } from 'preact';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onSessionEnded, setCsrfToken, type AuthStatus, type Session } from './api';
 import { setConfig } from './config';
+import { startLook } from './look';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
@@ -40,6 +41,7 @@ export function App() {
   const signedIn = useCallback((session: Session) => {
     setCsrfToken(session.csrf_token);
     setState({ kind: 'app', session });
+    startLook();
   }, []);
 
   const signedOut = useCallback(() => {

@@ -65,14 +65,14 @@ def test_the_look_of_every_email_changes_at_once(client):
     C = {'X-CSRF-Token': csrf}
     url = '/api/v1/admin/email-look'
     original = {'bg_color': '#f4f4f4', 'panel_color': '#ffffff', 'text_color': '#1a1a1a',
-                'footer_text': 'ephemeralREST', 'header': None, 'same': True}
+                'content_width': 600, 'header_align': 'left', 'footer_text': 'ephemeralREST', 'header': None, 'same': True}
     assert client.get(url).get_json() == original
     post(client, '/api/v1/admin/email-templates/2fa-code',
          {'subject': 'My code', 'panel_color': '#abcdef'}, **C)
     assert client.get(url).get_json()['same'] is False
 
     look = {'bg_color': '#101010', 'panel_color': '#202020', 'text_color': '#f0f0f0',
-            'footer_text': 'My Site\nhttps://example.com'}
+            'content_width': 640, 'header_align': 'center', 'footer_text': 'My Site\nhttps://example.com'}
     assert post(client, url, look, **C).status_code == 200
     assert client.get(url).get_json() == {**look, 'header': None, 'same': True}
     from routes import _TEMPLATE_CONTENT_DEFAULTS
@@ -85,9 +85,29 @@ def test_the_look_of_every_email_changes_at_once(client):
     # One colour alone leaves the rest; anything that isn't a colour or text is refused
     assert post(client, url, {'text_color': '#ffffff'}, **C).get_json()['bg_color'] == '#101010'
     for bad in ({}, [], {'bg_color': 'red'}, {'bg_color': '#fff;"><script>'}, {'text_color': None},
+                {'content_width': 100}, {'content_width': '600'}, {'content_width': True}, {'header_align': 'right'},
                 {'footer_text': 5}, {'footer_text': 'x' * 2001}):
         assert post(client, url, bad, **C).status_code == 400
     assert post(client, url, {k: original[k] for k in look}, **C).status_code == 200
+    post(client, '/api/v1/auth/logout')
+    assert client.get(url).status_code == 401
+
+
+def test_your_own_look(client):
+    csrf = signed_in(client)
+    C = {'X-CSRF-Token': csrf}
+    url = '/api/v1/me/look'
+    mine = {'mode': 'dark', 'light': 'linen', 'dark': 'charcoal', 'accent': 'f58220', 'buttons': 'right'}
+    assert client.get(url).get_json() == {'look': None}
+    assert client.patch(url, json={'mode': 'light'}, headers=C).get_json() == {'look': None}  # nothing of theirs to change
+    assert client.put(url, json=mine, headers=C).get_json() == {'look': mine}
+    assert client.patch(url, json={'mode': 'light'}, headers=C).get_json()['look'] == {**mine, 'mode': 'light'}
+    for bad in (None, [], {}, {'mode': 'dark'}, {**mine, 'extra': 1}, {**mine, 'light': 'navy'}, {**mine, 'buttons': []},
+                {**mine, 'accent': 'F58220'}, {**mine, 'accent': 'red;}'}, {**mine, 'accent': 5}):
+        assert client.put(url, json=bad, headers=C).status_code == 400, bad
+    assert client.put(url, json=mine).status_code == 403  # another site can't change it
+    assert client.get(url).get_json()['look']['buttons'] == 'right'
+    assert client.delete(url, headers=C).get_json() == {'look': None}
     post(client, '/api/v1/auth/logout')
     assert client.get(url).status_code == 401
 

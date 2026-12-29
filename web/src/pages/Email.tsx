@@ -62,7 +62,7 @@ export function Email() {
   return (
     <>
       <PageHeader title="Email" intro="The mail server used for sign-in codes, verification and password links, and new API keys."
-                  actions={<Link href="/email/templates" class="btn">Email templates</Link>} />
+                  actions={<Link href="/email/look" class="btn">Email templates</Link>} />
       <Loading result={loaded}>{() => loaded.state === 'ready' && (
         <div class="columns">
           <form class="card form-card" onSubmit={save.onSubmit}>

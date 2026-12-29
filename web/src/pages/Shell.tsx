@@ -10,7 +10,7 @@ import { SiteDetail, Sites } from './Sites';
 import { Account } from './Account';
 import { ApiTester } from './ApiTester';
 import { Email } from './Email';
-import { EmailTemplateEditor, EmailTemplates } from './EmailTemplates';
+import { EmailTemplates } from './EmailTemplates';
 import { FederationTest } from './FederationTest';
 import { Services } from './Services';
 import { Settings } from './Settings';
@@ -36,8 +36,9 @@ const ROUTES: Route[] = [
   ['/services', () => <Services />, true],
   ['/services/test', () => <FederationTest />, true],
   ['/email', () => <Email />, true],
-  ['/email/templates', () => <EmailTemplates />, true],
-  ['/email/templates/:name', (p) => <EmailTemplateEditor key={p.name} name={p.name!} />, true],
+  ['/email/look', () => <EmailTemplates tab="look" />, true],
+  ['/email/templates', () => <EmailTemplates tab="list" />, true],
+  ['/email/templates/:name', (p) => <EmailTemplates tab="list" open={p.name!} />, true],
   ['/settings', () => <Settings />, true],
   ['/sites', () => <Sites />, true],
   ['/sites/:id', (p) => <SiteDetail key={p.id} id={Number(p.id)} />, true],

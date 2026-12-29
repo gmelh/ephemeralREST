@@ -1,8 +1,9 @@
 /** The wording and look of each email the server sends, with a live preview. */
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, type EmailHeader, type EmailLook, type EmailTemplate } from '../api';
-import { Link } from '../router';
+import { Modal } from '../modal';
+import { Link, navigate } from '../router';
 import { Button, Field, Loading, Notice, PageHeader, Select, TextArea, UserError, describe, useLoad } from '../ui';
 
 interface TemplateInfo { label: string; description: string; vars: Record<string, string> }
@@ -30,24 +31,41 @@ const SAMPLE: Record<string, string> = {
   api_key: 'k7Hq…example…P2', code: '482913', expiry_minutes: '10', identifier: 'alex@example.com', date: '3 March 2027',
 };
 
-const APPEARANCE = ['bg_color', 'panel_color', 'text_color', 'content_width', 'header_align'] as const;
+type Tab = 'list' | 'look';
+const TABS: Array<[Tab, string, string]> = [['look', 'Every email', '/email/look'], ['list', 'Individual emails', '/email/templates']];
 
-export function EmailTemplates() {
+/** Two tabs: the look every email shares, and each email's own wording, which opens in a window. */
+export function EmailTemplates({ tab, open }: { tab: Tab; open?: string }) {
+  // A tab that's been opened stays as it was left, half-made changes included.
+  const opened = useRef(new Set<Tab>());
+  opened.current.add(tab);
+  const info = open ? TEMPLATES[open] : undefined;
   return (
     <>
       <p class="crumbs"><Link href="/email">Email</Link></p>
-      <PageHeader title="Email templates" intro="What each email says and how it looks." />
-      <EveryEmailLook />
-      <table class="table">
-        <tbody>
-          {Object.entries(TEMPLATES).map(([name, info]) => (
-            <tr key={name}>
-              <td><Link href={`/email/templates/${name}`} class="row-link">{info.label}</Link></td>
-              <td class="muted">{info.description}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <PageHeader title="Email templates" />
+      <nav class="ui-tabs" aria-label="Email templates">
+        {TABS.map(([id, label, href]) => (
+          <Link key={id} href={href} class={`ui-tab${id === tab ? ' is-active' : ''}`} aria-current={id === tab ? 'page' : undefined}>{label}</Link>
+        ))}
+      </nav>
+      {opened.current.has('look') && <div class="ui-tabpage" hidden={tab !== 'look'}><EveryEmailLook /></div>}
+      {opened.current.has('list') && (
+        <div class="ui-tabpage" hidden={tab !== 'list'}>
+          {open && !info && <Notice tone="error">There's no email template called "{open}".</Notice>}
+          <table class="table">
+            <tbody>
+              {Object.entries(TEMPLATES).map(([name, t]) => (
+                <tr key={name}>
+                  <td><Link href={`/email/templates/${name}`} class="row-link">{t.label}</Link></td>
+                  <td class="muted">{t.description}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {open && info && <EmailTemplateEditor key={open} name={open} info={info} onClose={() => navigate('/email/templates')} />}
     </>
   );
 }
@@ -55,7 +73,8 @@ export function EmailTemplates() {
 /** The look of every email, changed together: header image, colours and footer. */
 type Look = Omit<EmailLook, 'same'>;
 const ORIGINAL: Look = {
-  bg_color: '#f4f4f4', panel_color: '#ffffff', text_color: '#1a1a1a', footer_text: 'ephemeralREST', header: null,
+  bg_color: '#f4f4f4', panel_color: '#ffffff', text_color: '#1a1a1a', content_width: 600, header_align: 'left',
+  footer_text: 'ephemeralREST', header: null,
 };
 const MAX_IMAGE = 1024 * 1024;
 
@@ -130,40 +149,44 @@ function EveryEmailLook() {
       <Loading result={loaded}>{() => draft && loaded.state === 'ready' && (
         <div class="columns">
           <div class="card form-card">
-            <h2>Every email</h2>
             <p class="muted small">
-              {loaded.data.same ? 'Changes all the emails below at once. Their messages stay as they are.'
-                : 'Some emails have colours or a footer of their own. Saving here replaces those too. Their messages stay as they are.'}
+              {loaded.data.same ? 'Changes every email at once. Their messages stay as they are.'
+                : 'Some emails have a look or a footer of their own. Saving here replaces those too. Their messages stay as they are.'}
             </p>
             <div class="field">
               <span>Header image</span>
-              {draft.header && <img class="image-field__thumb" src={draft.header.image} alt="The header image" />}
               <div class="image-field__row">
+                {draft.header && <img class="image-field__thumb email-look__thumb" src={draft.header.image} alt="The header image" />}
                 <label class="btn">{draft.header ? 'Replace' : 'Choose an image'}
                   <input type="file" class="visually-hidden" accept="image/png,image/jpeg,image/gif"
                          onChange={(e) => void choose(e.currentTarget)} /></label>
                 {draft.header && <Button onClick={() => setDraft({ ...draft, header: null })}>Remove</Button>}
               </div>
-              <small class="muted">PNG, JPEG or GIF, up to 1 MB. An image as wide as the email fills the top, edge to edge.</small>
+              <small class="muted">{draft.header
+                ? `This image is ${draft.header.image_width} pixels wide. Shown as wide as the email, it fills the top edge to edge.`
+                : 'PNG, JPEG or GIF, up to 1 MB.'}</small>
             </div>
-            {draft.header && (
-              <Field label="Header width (px)" type="number" value={String(draft.header.width || '')}
-                     hint={`The image is ${draft.header.image_width} pixels wide. Emails are 600 wide unless you've changed them.`}
-                     onValue={(v) => setDraft((d) => d && d.header && { ...d, header: { ...d.header, width: Number(v) } })} />
-            )}
             <div class="swatch-row">
               {([['bg_color', 'Background'], ['panel_color', 'Panel'], ['text_color', 'Text']] as const).map(([key, label]) => (
                 <label class="field" key={key}><span>{label}</span>
                   <input type="color" value={draft[key]} onInput={(e) => setDraft({ ...draft, [key]: e.currentTarget.value })} /></label>
               ))}
+              <Field label="Email width (px)" type="number" value={String(draft.content_width || '')}
+                     onValue={(v) => setDraft((d) => d && { ...d, content_width: Number(v) })} />
+              <Select label="Heading" value={draft.header_align} onValue={(v) => setDraft((d) => d && { ...d, header_align: v })}
+                      options={[['left', 'Left'], ['center', 'Centred']]} />
+              {draft.header && (
+                <Field label="Image width (px)" type="number" value={String(draft.header.width || '')}
+                       onValue={(v) => setDraft((d) => d && d.header && { ...d, header: { ...d.header, width: Number(v) } })} />
+              )}
             </div>
-            <TextArea label="Footer" rows={3} value={draft.footer_text} onValue={(v) => setDraft({ ...draft, footer_text: v })}
+            <TextArea label="Footer" rows={2} value={draft.footer_text} onValue={(v) => setDraft({ ...draft, footer_text: v })}
                       hint="Web addresses become links." />
             <div class="actions">
               <Button variant="primary" busy={busy} onClick={() => void save(draft, 'Saved. Every email now has this look.')}>
                 Save for every email</Button>
               <Button busy={busy} onClick={() => {
-                if (confirm('Go back to the original colours and footer for every email, and take away the header image?')) {
+                if (confirm('Go back to the original look and footer for every email, and take away the header image?')) {
                   void save(ORIGINAL, 'Every email is back to the original look.');
                 }
               }}>Original look</Button>
@@ -172,7 +195,7 @@ function EveryEmailLook() {
           <div class="card">
             <h2 class="card__title">Preview</h2>
             <iframe class="email-preview email-preview--look" title="Preview of every email's look" sandbox="" srcdoc={render({
-              ...draft, name: '', subject: '', content_width: 600, header_align: 'left', header_text: 'Verify Your Email',
+              ...draft, name: '', subject: '', header_text: 'Verify Your Email',
               body_text: 'Hi {name},\n\nClick the link below to verify your email address:\n\n{verify_url}',
             }, SAMPLE, draft.header)} />
           </div>
@@ -217,19 +240,18 @@ ${top}<tr><td style="padding:28px 32px 20px;border-bottom:1px solid ${shades.lin
 </table></td></tr></table></body></html>`;
 }
 
-export function EmailTemplateEditor({ name }: { name: string }) {
-  const info = TEMPLATES[name];
+/** One email: its message and its look on two tabs, beside a preview. */
+function EmailTemplateEditor({ name, info, onClose }: { name: string; info: TemplateInfo; onClose: () => void }) {
   const [loaded, reload] = useLoad(() => api<EmailTemplate>(`/admin/email-templates/${name}`), [name]);
   const [look] = useLoad(() => api<EmailLook>('/admin/email-look'), []);
   const [draft, setDraft] = useState<EmailTemplate | null>(null);
+  const [part, setPart] = useState<'message' | 'look'>('message');
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (loaded.state === 'ready') setDraft({ ...loaded.data });
   }, [loaded]);
-
-  if (!info) return <Notice tone="error">There's no email template called "{name}".</Notice>;
 
   const run = async (action: () => Promise<string>) => {
     setBusy(true);
@@ -243,64 +265,57 @@ export function EmailTemplateEditor({ name }: { name: string }) {
       setBusy(false);
     }
   };
-
-  const appearance = (t: EmailTemplate) => Object.fromEntries(APPEARANCE.map((k) => [k, t[k]]));
+  const save = () => void run(async () => {
+    await api(`/admin/email-templates/${name}`, 'POST', draft);
+    return 'Saved.';
+  });
+  const reset = () => {
+    if (!confirm('Go back to the original wording and look for this email?')) return;
+    void run(async () => {
+      await api(`/admin/email-templates/${name}/reset`, 'POST');
+      return 'Back to the original.';
+    });
+  };
+  const set = (key: keyof EmailTemplate) => (value: string) =>
+    setDraft((d) => d && { ...d, [key]: key === 'content_width' ? Number(value) : value });
 
   return (
-    <>
-      <p class="crumbs"><Link href="/email">Email</Link> / <Link href="/email/templates">Templates</Link></p>
-      <PageHeader title={info.label} intro={info.description} />
-      {message && <Notice tone={message.tone}>{message.text}</Notice>}
-      <Loading result={loaded}>{() => {
-        if (!draft) return null;
-        const set = (key: keyof EmailTemplate) => (value: string) => setDraft({ ...draft, [key]: key === 'content_width' ? Number(value) : value });
-        return (
-          <div class="columns">
-            <div class="card form-card">
-              <Field label="Subject" value={draft.subject} onValue={set('subject')} />
-              <Field label="Heading" value={draft.header_text} onValue={set('header_text')} />
-              <TextArea label="Message" rows={10} value={draft.body_text} onValue={set('body_text')} />
-              <TextArea label="Footer" rows={3} value={draft.footer_text} onValue={set('footer_text')} />
-              {Object.keys(info.vars).length > 0 && (
-                <div class="muted small">
-                  These are filled in when the email is sent:
-                  <ul>
-                    {Object.entries(info.vars).map(([k, v]) => <li key={k}><code>{`{${k}}`}</code> — {v}</li>)}
-                  </ul>
-                </div>
+    <Modal title={info.label} intro={info.description} wide onClose={onClose}>
+      <div class="ui-modal__body">
+        {message && <Notice tone={message.tone}>{message.text}</Notice>}
+        <Loading result={loaded}>{() => draft && (
+          <div class="email-edit">
+            <div class="email-edit__side">
+              <div class="tabs">
+                <button type="button" class={part === 'message' ? 'is-active' : ''} aria-pressed={part === 'message'} onClick={() => setPart('message')}>Message</button>
+                <button type="button" class={part === 'look' ? 'is-active' : ''} aria-pressed={part === 'look'} onClick={() => setPart('look')}>Look</button>
+              </div>
+              {part === 'message' ? (
+                <>
+                  <Field label="Subject" value={draft.subject} onValue={set('subject')} />
+                  <Field label="Heading" value={draft.header_text} onValue={set('header_text')} />
+                  <TextArea label="Message" rows={8} value={draft.body_text} onValue={set('body_text')} />
+                  {Object.keys(info.vars).length > 0 && (
+                    <p class="vars muted small">
+                      Filled in when it's sent: {Object.entries(info.vars).map(([k, v]) => <span key={k} title={v}><code>{`{${k}}`}</code> {v}</span>)}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p class="muted small">For this email only. To change them all, use the <Link href="/email/look">Every email</Link> tab.</p>
+                  <div class="swatch-row">
+                    <label class="field"><span>Background</span><input type="color" value={draft.bg_color} onInput={(e) => set('bg_color')(e.currentTarget.value)} /></label>
+                    <label class="field"><span>Panel</span><input type="color" value={draft.panel_color} onInput={(e) => set('panel_color')(e.currentTarget.value)} /></label>
+                    <label class="field"><span>Text</span><input type="color" value={draft.text_color} onInput={(e) => set('text_color')(e.currentTarget.value)} /></label>
+                    <Field label="Email width (px)" type="number" value={String(draft.content_width || '')} onValue={set('content_width')} />
+                    <Select label="Heading" value={draft.header_align} onValue={set('header_align')} options={[['left', 'Left'], ['center', 'Centred']]} />
+                  </div>
+                  <TextArea label="Footer" rows={3} value={draft.footer_text} onValue={set('footer_text')} hint="Web addresses become links." />
+                </>
               )}
-              <h3 class="card__title">Look</h3>
-              <div class="swatch-row">
-                <label class="field"><span>Background</span><input type="color" value={draft.bg_color} onInput={(e) => set('bg_color')(e.currentTarget.value)} /></label>
-                <label class="field"><span>Panel</span><input type="color" value={draft.panel_color} onInput={(e) => set('panel_color')(e.currentTarget.value)} /></label>
-                <label class="field"><span>Text</span><input type="color" value={draft.text_color} onInput={(e) => set('text_color')(e.currentTarget.value)} /></label>
-                <Field label="Width (px)" type="number" value={String(draft.content_width)} onValue={set('content_width')} />
-                <Select label="Heading" value={draft.header_align} onValue={set('header_align')} options={[['left', 'Left'], ['center', 'Centred']]} />
-              </div>
-              <div class="actions">
-                <Button variant="primary" busy={busy} onClick={() => void run(async () => {
-                  await api(`/admin/email-templates/${name}`, 'POST', draft);
-                  return 'Template saved.';
-                })}>Save</Button>
-                <Button busy={busy} onClick={() => void run(async () => {
-                  await api(`/admin/email-templates/${name}`, 'POST', draft);
-                  for (const other of Object.keys(TEMPLATES)) {
-                    if (other !== name) await api(`/admin/email-templates/${other}`, 'POST', appearance(draft));
-                  }
-                  return 'Saved, and every email now uses this look.';
-                })}>Save and use this look for every email</Button>
-                <Button busy={busy} onClick={() => {
-                  if (confirm('Go back to the original wording and look for this email?')) {
-                    void run(async () => {
-                      await api(`/admin/email-templates/${name}/reset`, 'POST');
-                      return 'Back to the original.';
-                    });
-                  }
-                }}>Reset</Button>
-              </div>
             </div>
-            <div class="card">
-              <h2 class="card__title">Preview</h2>
+            <div class="email-edit__side">
               <p class="muted small">Subject: {draft.subject.replace(/\{(\w+)\}/g, (m, k: string) => SAMPLE[k] ?? m)}</p>
               {/* Drawn once the header is known: a frame redrawn while it's still loading can miss the change. */}
               {look.state !== 'loading' && (
@@ -309,8 +324,13 @@ export function EmailTemplateEditor({ name }: { name: string }) {
               )}
             </div>
           </div>
-        );
-      }}</Loading>
-    </>
+        )}</Loading>
+      </div>
+      <div class="ui-modal__foot">
+        <Button variant="primary" busy={busy} disabled={!draft} onClick={save}>Save</Button>
+        <Button busy={busy} disabled={!draft} onClick={reset}>Reset</Button>
+        <Button onClick={onClose}>Close</Button>
+      </div>
+    </Modal>
   );
 }

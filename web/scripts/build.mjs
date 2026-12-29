@@ -19,7 +19,7 @@ const options = {
   logLevel: 'info',
 };
 
-const STATIC = [['index.html', 'dist/index.html'], ['src/styles.css', 'dist/styles.css'], ['favicon.svg', 'dist/favicon.svg']];
+const STATIC = [['index.html', 'dist/index.html'], ['src/styles.css', 'dist/styles.css'], ['src/look.js', 'dist/look.js'], ['favicon.svg', 'dist/favicon.svg']];
 
 await mkdir('dist', { recursive: true });
 for (const [from, to] of STATIC) await copyFile(from, to);

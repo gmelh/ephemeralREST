@@ -2608,11 +2608,11 @@ def _resolve_template(name: str) -> dict:
 
 
 _EMAIL_COLORS = ('bg_color', 'panel_color', 'text_color')
-_EMAIL_LOOK = (*_EMAIL_COLORS, 'footer_text')
+_EMAIL_LOOK = (*_EMAIL_COLORS, 'content_width', 'header_align', 'footer_text')
 
 
 def _email_look() -> dict:
-    """The colours and footer most emails use, whether every email uses them, and the header."""
+    """The look and footer most emails have, whether every email has them, and the header."""
     from collections import Counter
     used = Counter(
         tuple(str(t[k]).lower() if k in _EMAIL_COLORS else t[k] for k in _EMAIL_LOOK)
@@ -2643,8 +2643,8 @@ def admin_get_email_look():
 @api.route('/admin/email-look', methods=['POST'])
 def admin_set_email_look():
     """
-    Set the look of every email at once: any of bg_color, panel_color, text_color, footer_text and
-    header. Everything is checked before anything is saved. The rest of the wording isn't touched.
+    Set the look of every email at once: any of bg_color, panel_color, text_color, content_width,
+    header_align, footer_text and header. Everything is checked before anything is saved. The rest of the wording isn't touched.
 
     header: {"image": base64 PNG, JPEG or GIF, "width": pixels} for a new image, {"width": pixels}
     to resize the one there, or null to take it away.
@@ -2658,10 +2658,14 @@ def admin_set_email_look():
         data = {}
     look = {k: data[k] for k in _EMAIL_LOOK if k in data}
     if not look and 'header' not in data:
-        return _error('Give at least one of bg_color, panel_color, text_color, footer_text and header', 400)
+        return _error(f"Give at least one of {', '.join(_EMAIL_LOOK)} and header", 400)
     for key in _EMAIL_COLORS:
         if key in look and not (isinstance(look[key], str) and re.fullmatch(r'#[0-9a-fA-F]{6}', look[key])):
             return _error(f'{key} must be a colour like #1a2b3c', 400)
+    if 'content_width' in look and (type(look['content_width']) is not int or not 320 <= look['content_width'] <= 1200):
+        return _error('The email width must be a whole number from 320 to 1200', 400)
+    if 'header_align' in look and look['header_align'] not in ('left', 'center'):
+        return _error('header_align must be left or center', 400)
     if 'footer_text' in look and not (isinstance(look['footer_text'], str) and len(look['footer_text']) <= 2000):
         return _error('The footer must be text, up to 2000 characters', 400)
 
@@ -3322,6 +3326,47 @@ def admin_set_class_limits():
     })
 
 
+
+
+# How someone likes the web app to look: the same choices as the Studio Apps. The colours they lead
+# to are worked out in the browser (web/src/look.js).
+_LOOK_CHOICES = {
+    'mode':    ('light', 'dark', 'system'),
+    'light':   ('own', 'linen', 'white', 'mist'),
+    'dark':    ('own', 'navy', 'charcoal', 'black'),
+    'buttons': ('left', 'right'),
+}
+
+
+@api.route('/me/look', methods=['GET', 'PUT', 'PATCH', 'DELETE'])
+def me_look():
+    """
+    Your look for the web app; null is the standard one.
+    PUT the whole look, PATCH {"mode"} to switch between light and dark, DELETE to go back.
+    """
+    user = getattr(g, 'user', None)
+    if not user:
+        return _error('Unauthorized', 401)
+    key_id = int(user['id'])
+    data   = request.get_json(silent=True)
+    if request.method == 'DELETE':
+        db_manager.set_account_look(key_id, None)
+    elif request.method == 'PATCH':
+        mode, look = data.get('mode') if isinstance(data, dict) else None, db_manager.get_account_look(key_id)
+        if mode not in ('light', 'dark'):
+            return _error('mode must be light or dark', 400)
+        if look:
+            db_manager.set_account_look(key_id, {**look, 'mode': mode})
+    elif request.method == 'PUT':
+        if not isinstance(data, dict) or set(data) != {*_LOOK_CHOICES, 'accent'}:
+            return _error('A look has mode, light, dark, accent and buttons', 400)
+        for name, choices in _LOOK_CHOICES.items():
+            if data[name] not in choices:
+                return _error(f"{name} must be one of: {', '.join(choices)}", 400)
+        if not (isinstance(data['accent'], str) and re.fullmatch(r'app|[0-9a-f]{6}', data['accent'])):
+            return _error('accent must be app, or six lower-case hex digits', 400)
+        db_manager.set_account_look(key_id, data)
+    return jsonify({'look': db_manager.get_account_look(key_id)})
 
 
 @api.route('/me/output', methods=['GET'])

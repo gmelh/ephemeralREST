@@ -202,7 +202,7 @@ a.brand--link:hover .brand__accent { text-decoration: underline; }
 
 a.btn { text-decoration: none; color: inherit; }
 a.btn--primary { color: #fff; }
-.page-header__actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.page-header__actions { display: flex; flex: none; max-width: 100%; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .crumbs { margin-bottom: 10px; font-size: 14px; }
 .crumbs a { text-decoration: none; font-weight: 600; }
 .card__title { font-size: 17px; margin-bottom: 14px; }
@@ -612,10 +612,12 @@ details.guide p, details.guide li { font-size: 14px; }
 .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .examples button { padding: 4px 9px; font-size: 13px; }
 .swatch-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.email-look { margin-bottom: 24px; }
 .email-look > .notice { margin-bottom: 12px; }
 .email-preview { width: 100%; min-height: 520px; border: 1px solid var(--ui-border); border-radius: 8px; background: #fff; }
-.email-preview--look { min-height: 0; height: 560px; }
+.email-preview--look { min-height: 0; height: 470px; }
+.email-look__thumb { max-width: 170px; max-height: 42px; align-self: center; }
+.email-look .field textarea { min-height: 0; }
+.email-look .form-card { margin-bottom: 0; }
 .dl-wide dt { min-width: 220px; }
 @media (max-width: 900px) { .tester { grid-template-columns: 1fr; } }
 .card + .actions, .card + .actions + p { margin-top: 16px; }
@@ -629,3 +631,72 @@ details.guide p, details.guide li { font-size: 14px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 label.btn { position: relative; }
 label.btn:focus-within { box-shadow: 0 0 0 3px var(--ui-focus); }
+
+/* ---- Tabs, and a box over the page (the Studio Apps' styles) ------------- */
+
+.ui-tabs { display: flex; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--ui-border); }
+.ui-tab { flex: none; margin-bottom: -1px; padding: 7px 8px; border-bottom: 2px solid transparent; color: var(--ui-muted); font-size: 13.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.ui-tab:hover { color: var(--ui-text); }
+.ui-tab:focus-visible { outline: 3px solid var(--ui-focus); outline-offset: -3px; border-radius: 6px; }
+.ui-tab.is-active { color: var(--ui-accent-text); border-bottom-color: var(--ui-accent); }
+.ui-tabpage[hidden] { display: none; }
+/* A screen with tabs fits the window where it can. */
+.page-header:has(+ .ui-tabs) { margin-bottom: 8px; }
+.content:has(> .ui-tabs) { padding-top: 22px; padding-bottom: 24px; }
+
+/* ---- A box over the page ---------------------------------------------------- */
+.ui-modal {
+  width: min(760px, 94vw); max-width: none; max-height: min(760px, 92dvh); margin: auto; padding: 0; border: 0; border-radius: 14px; overflow: hidden;
+  background: var(--ui-surface); color: var(--ui-text); box-shadow: 0 20px 60px rgba(15, 23, 42, .35);
+}
+.ui-modal[open] { display: flex; flex-direction: column; }
+.ui-modal::backdrop { background: rgba(15, 23, 42, .45); }
+.ui-modal__head { flex: none; display: flex; justify-content: space-between; gap: 16px; padding: 18px 22px 12px; }
+.ui-modal__head h2 { margin: 0; font-size: 19px; }
+.ui-modal__intro { margin: 4px 0 0; font-size: 13px; color: var(--ui-muted); }
+.ui-modal__close { flex: none; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--ui-muted); font-size: 22px; line-height: 1; cursor: pointer; }
+.ui-modal__close:hover { background: var(--ui-surface-hover); color: var(--ui-text); }
+.ui-modal__close:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ui-focus); }
+.ui-modal__form { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; }
+.ui-modal__body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 22px 20px; }
+.ui-modal__foot { flex: none; display: flex; justify-content: space-between; gap: 12px; padding: 12px 22px; border-top: 1px solid var(--ui-border); }
+.ui-modal--wide { width: min(1120px, 94vw); max-height: min(860px, 94dvh); }
+.ui-modal__foot { justify-content: flex-start; flex-wrap: wrap; }
+.ui-modal .form-card, .ui-modal .columns { margin-bottom: 0; }
+.ui-modal__body > .notice { margin-bottom: 12px; }
+
+/* ---- Appearance (the palette button) -------------------------------------- */
+
+.look__row { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; align-items: center; min-height: 50px; min-width: 0; margin: 0; padding: 7px 0; border: 0; }
+.look__control, .look__dots { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.look label { position: relative; cursor: pointer; }
+.look__choice { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ui-input-border); border-radius: 9px; overflow: hidden; }
+.look__choice label { padding: 7px 14px; font-size: 14px; font-weight: 600; color: var(--ui-label); }
+.look__choice label + label { border-left: 1px solid var(--ui-input-border); }
+.look__choice label:hover { background: var(--ui-surface-hover); }
+.look__choice label:has(:checked) { background: var(--ui-accent-soft); color: var(--ui-accent-text); }
+.look__choice label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--ui-accent-text); }
+.look__bg { min-width: 112px; padding: 8px 14px; border: 1px solid var(--ui-input-border); border-radius: 9px; font-size: 14px; font-weight: 600; text-align: center; }
+.look__dots { gap: 6px; }
+.look__dot { width: 24px; height: 24px; border-radius: 50%; }
+.look__dot--app { background: #4768da; }
+.look__bg:has(:checked), .look__dot:has(:checked), .look__custom.is-chosen { box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 4px var(--ui-text); }
+.look__bg:has(:focus-visible), .look__dot:has(:focus-visible) { outline: 2px solid var(--ui-accent-text); outline-offset: 5px; }
+.look__custom { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; }
+.look__custom input { width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.look__previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.look__preview { padding: 12px; border: 1px solid; border-radius: var(--radius); font-size: 14px; }
+.look__page { display: grid; gap: 7px; padding: 10px 14px; border: 1px solid; border-radius: 8px; }
+.look__note { padding: 4px 10px; border-left: 3px solid; border-radius: 4px; }
+.look__button { display: inline-block; padding: 5px 14px; border-radius: 8px; font-weight: 600; }
+.look__saved { align-self: center; }
+@media (max-width: 640px) { .look__row { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .look__row { min-height: 50px; padding: 5px 0; } }
+
+/* ---- One email, in its window --------------------------------------------- */
+
+.email-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: stretch; }
+.email-edit__side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.email-edit .email-preview { flex: 1; min-height: 480px; }
+.vars { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
+@media (max-width: 760px) { .email-edit { grid-template-columns: 1fr; } }

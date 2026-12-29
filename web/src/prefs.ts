@@ -67,6 +67,12 @@ export function setPref(key: string, value: unknown): void {
   channel?.postMessage(key);
 }
 
+/** Forget a choice, as if it had never been made. */
+export function clearPref(key: string): void {
+  memory.delete(key);
+  document.cookie = `${COOKIE_PREFIX}${key}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
 /**
  * Like useState, but remembered. Other screens using the same key, in this tab or
  * another one, update when it changes.

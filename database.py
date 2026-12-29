@@ -501,6 +501,7 @@ class DatabaseManager:
                                 itself (an admin decision), and whether it does
           account_home        — the domain key an account was registered through
           token_links         — the app links and sending key stored with a token
+          account_look        — how each person likes the web app to look
           email_header        — the image at the top of every email
           admin_settings      — install-wide choices for sites (the defaults for new ones)
           admin_audit         — what administrators changed, and when
@@ -551,6 +552,15 @@ class DatabaseManager:
             (
                 name       {str255} PRIMARY KEY,
                 value      TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) {charset}
+        ''')
+        # How each person likes the web app to look (the palette button): JSON, checked by the API.
+        cursor.execute(f'''
+            CREATE TABLE IF NOT EXISTS account_look
+            (
+                api_key_id {int_pk} PRIMARY KEY,
+                look       TEXT NOT NULL,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             ) {charset}
         ''')
@@ -658,6 +668,18 @@ class DatabaseManager:
             cursor = conn.cursor()
             cursor.execute('DELETE FROM admin_settings WHERE name = ?', (name,))
             cursor.execute('INSERT INTO admin_settings (name, value) VALUES (?, ?)', (name, json.dumps(value)))
+
+    def get_account_look(self, key_id: int) -> Optional[Dict[str, Any]]:
+        """How this person likes the web app to look, or None for the standard look."""
+        with self.get_connection() as conn:
+            row = conn.execute('SELECT look FROM account_look WHERE api_key_id = ?', (key_id,)).fetchone()
+        return json.loads(dict(row)['look']) if row else None
+
+    def set_account_look(self, key_id: int, look: Optional[Dict[str, Any]]) -> None:
+        with self.get_connection() as conn:
+            conn.execute('DELETE FROM account_look WHERE api_key_id = ?', (key_id,))
+            if look:
+                conn.execute('INSERT INTO account_look (api_key_id, look) VALUES (?, ?)', (key_id, json.dumps(look)))
 
     def record_admin_action(self, admin_id, admin_email: str, ip: str, action: str,
                             target_type: str = '', target_id: Optional[int] = None, detail: str = '') -> None:

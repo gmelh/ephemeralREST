@@ -1743,6 +1743,7 @@ Signing in sets an httpOnly session cookie. A signed-in browser can call any end
 takes `X-API-Key`; requests that change something must also send the session's
 `X-CSRF-Token` (returned in `session.csrf_token`). The cookie is ignored on requests from
 another origin, and the browser never receives the API key.
+| GET, PUT, PATCH, DELETE | `/me/look` | How you like the web app to look: `mode`, `light`, `dark`, `accent` and `buttons`. `null` is the standard look |
 
 Administrator-only tools used by the web app:
 
@@ -1871,8 +1872,8 @@ admin address. Without `ADMIN_URL`, administration answers at any address, as be
 | `GET` | `/admin/portal-settings` | Portal settings |
 | `POST` | `/admin/portal-settings` | Update portal settings |
 | `DELETE` | `/admin/portal-settings/<key>` | Reset a setting to default |
-| `GET` | `/admin/email-look` | The header image, colours and footer most emails use; `same` is false if some emails have their own |
-| `POST` | `/admin/email-look` | Set any of these for every email at once: `bg_color`, `panel_color`, `text_color` (`#rrggbb`), `footer_text`, and `header` (`{"image": base64 PNG, JPEG or GIF up to 1 MB, "width": pixels}`, or `null` to remove it) |
+| `GET` | `/admin/email-look` | The header image, look and footer most emails have; `same` is false if some emails have their own |
+| `POST` | `/admin/email-look` | Set any of these for every email at once: `bg_color`, `panel_color`, `text_color` (`#rrggbb`), `content_width`, `header_align`, `footer_text`, and `header` (`{"image": base64 PNG, JPEG or GIF up to 1 MB, "width": pixels}`, or `null` to remove it) |
 | `GET` | `/admin/email-templates/<name>` | Get an email template |
 | `POST` | `/admin/email-templates/<name>` | Update an email template |
 | `POST` | `/admin/email-templates/<name>/reset` | Reset template to default |

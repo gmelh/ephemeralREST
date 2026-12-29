@@ -3,7 +3,9 @@
  * and your account. Everything is one click away from anywhere.
  */
 
+import { useState } from 'preact/hooks';
 import { administers, config } from './config';
+import { Appearance, PaletteIcon } from './pages/Appearance';
 import { Link, usePath } from './router';
 import { useSession } from './session';
 import { useTheme } from './theme';
@@ -41,6 +43,7 @@ export function AppBar() {
   const path = usePath();
   const { session, signOut } = useSession();
   const [theme, setTheme] = useTheme();
+  const [appearance, setAppearance] = useState(false);
   const nav = administers(session.user) ? ADMIN_NAV : USER_NAV;
   const current = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
 
@@ -60,6 +63,10 @@ export function AppBar() {
               aria-current={path === '/account' ? 'page' : undefined}>
           {session.user.name || session.user.identifier}
         </Link>
+        <button type="button" class="app-bar__link app-bar__button" onClick={() => setAppearance(true)} aria-haspopup="dialog"
+                aria-label="Appearance" title="Appearance">
+          <PaletteIcon />
+        </button>
         <button type="button" class="app-bar__link app-bar__button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
@@ -69,6 +76,7 @@ export function AppBar() {
           Log out
         </button>
       </div>
+      {appearance && <Appearance onClose={() => setAppearance(false)} />}
     </header>
   );
 }
