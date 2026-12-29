@@ -24,18 +24,29 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q 'mysql-*' > /dev/null
           sudo rm -rf /etc/mysql /var/lib/mysql
           sudo ufw allow 22/tcp && sudo ufw --force enable
+      # GitHub's servers use port 443 themselves, so this runs every part of the installer but the
+      # shared Caddy. The network is the one the shared Caddy makes.
       - name: Install
         run: |
-          echo '127.0.0.1 api.example.test' | sudo tee -a /etc/hosts
-          echo insecure | sudo tee /root/.curlrc
-          echo 'tls internal' > /tmp/tls.caddy
-          sudo HOME=/root bash install/install.sh --yes --domain api.example.test --install-mysql \
-            --image ephemeralrest:ci --no-data --skip-dns-check --caddy-extra /tmp/tls.caddy
-      - name: It answers, and MySQL is private
+          sudo docker network create --subnet 172.31.250.0/24 studioapps
+          sed '/^main "\$@"$/d' install/install.sh > /tmp/functions.sh
+          cat > /tmp/install.sh <<'EOF'
+          source /tmp/functions.sh
+          parse_args --yes --domain api.example.test --image ephemeralrest:ci "$@"
+          load_existing
+          choose_database
+          set_up_local_mysql
+          write_files
+          check_database
+          docker compose --project-directory "$DIR" up -d --wait
+          install_command
+          EOF
+          sudo bash /tmp/install.sh --install-mysql
+      - name: It uses MySQL, and MySQL is private
         run: |
-          curl -fsSk https://api.example.test/api/v1/ping
           sudo ephemeral check-db
           sudo ss -ltn | grep '172.31.250.1:3306'
+          sudo ufw status | grep 172.31.250.1
           for address in $(hostname -I); do
             case $address in 172.31.250.1|*:*) continue ;; esac
             if timeout 3 bash -c "</dev/tcp/$address/3306" 2>/dev/null; then echo "MySQL is open on $address"; exit 1; fi
@@ -43,7 +54,7 @@ jobs:
       - name: Running it again changes nothing
         run: |
           before=$(sudo cat /opt/ephemeral/.env)
-          sudo HOME=/root bash install/install.sh --yes --image ephemeralrest:ci --no-data --skip-dns-check
+          sudo bash /tmp/install.sh
           [ "$before" = "$(sudo cat /opt/ephemeral/.env)" ]
       - name: Backup and restore
         run: |
@@ -51,11 +62,12 @@ jobs:
           file=$(sudo sh -c 'ls /opt/ephemeral/backups/*.sql.gz')
           echo restore | sudo ephemeral restore "$file"
           sudo ephemeral check-db
-      - name: Docker and MySQL come back in either order
+      - name: MySQL starts before Docker's network is there, as when a server restarts
         run: |
           sudo systemctl stop docker.socket docker mysql
           sudo ip link delete "$(ip -o address | awk '/172.31.250.1\//{print $2}')" || true
           sudo systemctl start mysql
+          sudo ss -ltn | grep '172.31.250.1:3306'
           sudo systemctl start docker
-          for _ in $(seq 1 30); do curl -fsSk https://api.example.test/api/v1/ping && exit 0; sleep 2; done
+          for _ in $(seq 1 30); do if sudo ephemeral check-db; then exit 0; fi; sleep 2; done
           exit 1
