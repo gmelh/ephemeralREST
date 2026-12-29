@@ -51,12 +51,17 @@ admin_email   ←→  ADMIN_EMAIL
 base_url      ←→  API_BASE_URL      (default http://localhost:5000)
 """
 
+import base64
 import logging
 import os
 from datetime import datetime
 import smtplib
+from html import escape
+from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+
+import email_header
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +102,20 @@ def _load_config() -> dict:
     return cfg
 
 
+def _load_header() -> dict:
+    """The image at the top of every email. An email without it is better than no email."""
+    try:
+        from database import create_database_manager
+        return create_database_manager().get_email_header() or {}
+    except Exception as e:
+        logger.warning(f"Could not read the email header image: {e}")
+        return {}
+
+
 class EmailService:
     """Sends transactional emails via SMTP."""
+
+    header: dict = {}
 
     def __init__(self):
         cfg = _load_config()
@@ -136,6 +153,7 @@ class EmailService:
                     self.base_url
                 )
         self.enabled     = bool(self.host and self.user and self.password)
+        self.header      = _load_header()
 
         if not self.enabled:
             logger.warning(
@@ -468,9 +486,13 @@ ephemeralREST
         link_color, line_color, muted_color = self._panel_shades(panel_color)
 
         if vars:
-            header_text = self._substitute(header_text, vars)
-            body_text   = self._substitute(body_text, vars)
-            footer_text = self._substitute(footer_text, vars)
+            # What people typed, such as their name, is text and never HTML.
+            safe = {k: escape(str(v), quote=False) if v is not None else '' for k, v in vars.items()}
+            header_text = self._substitute(header_text, safe)
+            body_text   = self._substitute(body_text, safe)
+            footer_text = self._substitute(footer_text, safe)
+
+        from config import Config
 
         # Convert plain line breaks to HTML paragraphs, auto-linking bare URLs
         import re as _re
@@ -487,6 +509,19 @@ ephemeralREST
             for line in body_text.split('\n')
         )
 
+        footer_html = '<br>'.join(_linkify(line) for line in footer_text.split('\n'))
+
+        header_html = ''
+        if self.header:
+            width = min(int(self.header['width']), content_width)
+            image = (f'<img src="cid:{email_header.CONTENT_ID}" alt="{escape(Config.SITE_NAME or "")}" width="{width}" '
+                     f'style="width:{width}px;max-width:100%;height:auto;border:0;')
+            if width == content_width:  # a banner: edge to edge
+                header_html = f'<tr><td style="padding:0;">{image}display:block;"></td></tr>'
+            else:
+                header_html = (f'<tr><td style="padding:28px 32px 0;text-align:{header_align};">'
+                               f'{image}display:inline-block;"></td></tr>')
+
         return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:0;background:{bg_color};font-family:Arial,sans-serif;">
@@ -494,6 +529,7 @@ ephemeralREST
     <tr><td align="center">
       <table width="{content_width}" cellpadding="0" cellspacing="0"
              style="max-width:{content_width}px;background:{panel_color};border-radius:6px;overflow:hidden;">
+        {header_html}
         <tr>
           <td style="padding:28px 32px 20px;border-bottom:1px solid {line_color};text-align:{header_align};">
             <span style="font-size:18px;font-weight:600;color:{text_color};">{header_text}</span>
@@ -506,7 +542,7 @@ ephemeralREST
         </tr>
         <tr>
           <td style="padding:16px 32px;background:{panel_color};color:{muted_color};font-size:12px;border-top:1px solid {line_color};">
-            {footer_text}
+            {footer_html}
           </td>
         </tr>
       </table>
@@ -532,7 +568,17 @@ ephemeralREST
             msg['From']    = self.from_addr
             msg['To']      = to
             msg.attach(MIMEText(text_body, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
+            html_part = MIMEText(html_body, 'html')
+            if self.header and f'cid:{email_header.CONTENT_ID}' in html_body:
+                kind  = self.header['content_type']
+                image = MIMEImage(base64.b64decode(self.header['image']), kind.split('/')[1])
+                image.add_header('Content-ID', f'<{email_header.CONTENT_ID}>')
+                image.add_header('Content-Disposition', 'inline', filename=f'header.{email_header.EXTENSIONS[kind]}')
+                related = MIMEMultipart('related')
+                related.attach(html_part)
+                related.attach(image)
+                html_part = related
+            msg.attach(html_part)
 
             if self.use_ssl:
                 with smtplib.SMTP_SSL(self.host, self.port) as smtp:

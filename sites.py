@@ -114,6 +114,8 @@ def _scrub(value):
                 for k, v in value.items()}
     if isinstance(value, list):
         return [_scrub(v) for v in value[:20]]
+    if isinstance(value, str) and len(value) > 200:  # an uploaded image, or a long message
+        return value[:60] + '…'
     return value
 
 

@@ -260,11 +260,23 @@ export interface EmailTemplate {
   customised?: boolean;
 }
 
-/** The colours most emails use; same is false when some emails have their own. */
-export interface EmailColors {
+/** The image at the top of every email. */
+export interface EmailHeader {
+  /** A data: address. */
+  image: string;
+  image_width: number;
+  image_height: number;
+  /** How wide it's shown, in pixels. */
+  width: number;
+}
+
+/** The look most emails have; same is false when some emails have their own colours or footer. */
+export interface EmailLook {
   bg_color: string;
   panel_color: string;
   text_color: string;
+  footer_text: string;
+  header: EmailHeader | null;
   same: boolean;
 }
 

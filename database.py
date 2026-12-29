@@ -501,6 +501,7 @@ class DatabaseManager:
                                 itself (an admin decision), and whether it does
           account_home        — the domain key an account was registered through
           token_links         — the app links and sending key stored with a token
+          email_header        — the image at the top of every email
           admin_settings      — install-wide choices for sites (the defaults for new ones)
           admin_audit         — what administrators changed, and when
         """
@@ -551,6 +552,19 @@ class DatabaseManager:
                 name       {str255} PRIMARY KEY,
                 value      TEXT NOT NULL,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) {charset}
+        ''')
+        # The image at the top of every email (email_header.py): one row, or none. Base64.
+        cursor.execute(f'''
+            CREATE TABLE IF NOT EXISTS email_header
+            (
+                id           {int_pk} PRIMARY KEY,
+                content_type {str255} NOT NULL,
+                image        {'LONGTEXT' if mysql else 'TEXT'} NOT NULL,
+                image_width  {int_pk} NOT NULL,
+                image_height {int_pk} NOT NULL,
+                width        {int_pk} NOT NULL,
+                updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             ) {charset}
         ''')
         cursor.execute(f'''
@@ -1957,6 +1971,23 @@ class DatabaseManager:
                     [name, *safe.values()]
                 )
             return True
+
+    def get_email_header(self) -> Optional[Dict[str, Any]]:
+        """The image at the top of every email, or None. See email_header.py."""
+        with self.get_connection() as conn:
+            row = conn.execute('SELECT * FROM email_header WHERE id = 1').fetchone()
+            return dict(row) if row else None
+
+    def set_email_header(self, header: Optional[Dict[str, Any]]) -> None:
+        """Replace the header image, or take it away with None."""
+        with self.get_connection() as conn:
+            conn.execute('DELETE FROM email_header WHERE id = 1')
+            if header:
+                conn.execute(
+                    'INSERT INTO email_header (id, content_type, image, image_width, image_height, width)'
+                    ' VALUES (1, ?, ?, ?, ?, ?)',
+                    (header['content_type'], header['image'], header['image_width'], header['image_height'],
+                     header['width']))
 
     def reset_email_template(self, name: str) -> bool:
         """Delete stored overrides for a named template, reverting to code defaults."""

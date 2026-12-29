@@ -51,32 +51,117 @@ def test_settings_and_tools_are_admin_only(client):
     assert client.get('/api/v1/admin/email-templates/2fa-code').status_code == 401
 
 
-def test_email_colours_change_every_email(client):
+def _png(width=300, height=80):
+    import struct, zlib
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    rows = (b'\0' + b'\x30\x60\x90' * width) * height
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+
+
+def test_the_look_of_every_email_changes_at_once(client):
     csrf = signed_in(client)
     C = {'X-CSRF-Token': csrf}
-    url = '/api/v1/admin/email-colors'
-    assert client.get(url).get_json() == {
-        'bg_color': '#f4f4f4', 'panel_color': '#ffffff', 'text_color': '#1a1a1a', 'same': True}
+    url = '/api/v1/admin/email-look'
+    original = {'bg_color': '#f4f4f4', 'panel_color': '#ffffff', 'text_color': '#1a1a1a',
+                'footer_text': 'ephemeralREST', 'header': None, 'same': True}
+    assert client.get(url).get_json() == original
     post(client, '/api/v1/admin/email-templates/2fa-code',
          {'subject': 'My code', 'panel_color': '#abcdef'}, **C)
     assert client.get(url).get_json()['same'] is False
 
-    dark = {'bg_color': '#101010', 'panel_color': '#202020', 'text_color': '#f0f0f0'}
-    assert post(client, url, dark, **C).status_code == 200
-    assert client.get(url).get_json() == {**dark, 'same': True}
+    look = {'bg_color': '#101010', 'panel_color': '#202020', 'text_color': '#f0f0f0',
+            'footer_text': 'My Site\nhttps://example.com'}
+    assert post(client, url, look, **C).status_code == 200
+    assert client.get(url).get_json() == {**look, 'header': None, 'same': True}
     from routes import _TEMPLATE_CONTENT_DEFAULTS
-    for name, original in _TEMPLATE_CONTENT_DEFAULTS.items():
+    for name, default in _TEMPLATE_CONTENT_DEFAULTS.items():
         t = client.get(f'/api/v1/admin/email-templates/{name}').get_json()
-        assert {k: t[k] for k in dark} == dark
-        assert t['body_text'] == original['body_text']
-        assert t['subject'] == ('My code' if name == '2fa-code' else original['subject'])
+        assert {k: t[k] for k in look} == look
+        assert t['body_text'] == default['body_text']
+        assert t['subject'] == ('My code' if name == '2fa-code' else default['subject'])
 
-    # One colour alone leaves the others; anything that isn't a colour is refused
+    # One colour alone leaves the rest; anything that isn't a colour or text is refused
     assert post(client, url, {'text_color': '#ffffff'}, **C).get_json()['bg_color'] == '#101010'
-    for bad in ({}, {'bg_color': 'red'}, {'bg_color': '#fff;"><script>'}, {'text_color': None}):
+    for bad in ({}, [], {'bg_color': 'red'}, {'bg_color': '#fff;"><script>'}, {'text_color': None},
+                {'footer_text': 5}, {'footer_text': 'x' * 2001}):
         assert post(client, url, bad, **C).status_code == 400
+    assert post(client, url, {k: original[k] for k in look}, **C).status_code == 200
     post(client, '/api/v1/auth/logout')
     assert client.get(url).status_code == 401
+
+
+def test_header_image(client):
+    import base64
+    csrf = signed_in(client)
+    C = {'X-CSRF-Token': csrf}
+    url = '/api/v1/admin/email-look'
+    image = base64.b64encode(_png()).decode()
+    assert post(client, url, {'header': {'width': 200}}, **C).status_code == 400  # nothing to resize yet
+
+    r = post(client, url, {'header': {'image': 'data:image/svg+xml;base64,' + image}}, **C)  # it goes by the content
+    assert r.status_code == 200
+    assert r.get_json()['header'] == {'image': 'data:image/png;base64,' + image,
+                                      'image_width': 300, 'image_height': 80, 'width': 300}
+    assert post(client, url, {'header': {'width': 150}}, **C).get_json()['header']['width'] == 150
+    assert post(client, url, {'text_color': '#1a1a1a'}, **C).get_json()['header']['width'] == 150
+
+    # A bad image changes nothing, not even what came with it
+    b64 = lambda raw: base64.b64encode(raw).decode()
+    for bad in ('not base64!', b64(b'<svg xmlns="http://www.w3.org/2000/svg"/>'), b64(b'\xff\xd8\xff\xe0'),
+                b64(b'RIFF\0\0\0\0WEBPVP8 '), b64(_png() + b'\0' * 1024 * 1024), 5):
+        r = post(client, url, {'bg_color': '#000000', 'header': {'image': bad}}, **C)
+        assert r.status_code == 400, bad
+    for width in (5, 5000, '200', 1.5, True):
+        assert post(client, url, {'header': {'width': width}}, **C).status_code == 400
+    now = client.get(url).get_json()
+    assert now['bg_color'] == '#f4f4f4' and now['header']['width'] == 150
+
+    # The audit log says what changed, without the image in it
+    actions = client.get('/api/v1/admin/audit').get_json()
+    assert image[:100] not in json.dumps(actions)
+
+    assert post(client, url, {'header': None}, **C).get_json()['header'] is None
+
+
+def test_emails_carry_the_header_image(app, client, monkeypatch):
+    import base64, email
+    import email_service
+    C = {'X-CSRF-Token': signed_in(client)}
+    url = '/api/v1/admin/email-look'
+    post(client, url, {'header': {'image': base64.b64encode(_png(600, 90)).decode()}, 'footer_text': 'One\nhttps://example.com'}, **C)
+    sent = []
+
+    class Server:
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def starttls(self): pass
+        def login(self, *a): pass
+        def sendmail(self, sender, to, text): sent.append(email.message_from_string(text))
+    monkeypatch.setattr(email_service.smtplib, 'SMTP', Server)
+    monkeypatch.setattr(email_service, '_load_config', lambda: {
+        'host': 'h', 'port': '587', 'user': 'u@example.com', 'password': 'p', 'from_addr': '', 'use_tls': 'true',
+        'use_ssl': 'false', 'admin_email': '', 'base_url': 'https://x.example', 'portal_url': ''})
+    from routes import _resolve_template
+    with app.app_context():
+        template = _resolve_template('2fa-code')
+        assert email_service.EmailService().send_2fa_code('a@example.com', 'Al <b>', '123456', template=template)
+        post(client, url, {'header': None, 'footer_text': 'ephemeralREST'}, **C)
+        assert email_service.EmailService().send_2fa_code('a@example.com', 'Al', '123456', template=template)
+
+    with_image, without = sent
+    assert with_image.get_content_type() == 'multipart/alternative'
+    text, related = with_image.get_payload()
+    assert text.get_content_type() == 'text/plain' and related.get_content_type() == 'multipart/related'
+    html, image = related.get_payload()
+    body = html.get_payload(decode=True).decode()
+    assert 'src="cid:header@ephemeralrest"' in body and image['Content-ID'] == '<header@ephemeralrest>'
+    assert image.get_content_type() == 'image/png' and image.get_payload(decode=True) == _png(600, 90)
+    assert 'One<br><a href="https://example.com"' in body
+    assert 'Al &lt;b&gt;' in body and 'Al <b>' in text.get_payload(decode=True).decode()  # a name is never HTML
+    assert [p.get_content_type() for p in without.get_payload()] == ['text/plain', 'text/html']
 
 
 def test_links_in_emails_can_be_read_on_a_dark_panel():

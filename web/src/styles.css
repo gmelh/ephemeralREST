@@ -612,10 +612,10 @@ details.guide p, details.guide li { font-size: 14px; }
 .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .examples button { padding: 4px 9px; font-size: 13px; }
 .swatch-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.email-colors { margin-bottom: 24px; }
-.email-colors > .notice { margin-bottom: 12px; }
+.email-look { margin-bottom: 24px; }
+.email-look > .notice { margin-bottom: 12px; }
 .email-preview { width: 100%; min-height: 520px; border: 1px solid var(--ui-border); border-radius: 8px; background: #fff; }
-.email-preview--short { min-height: 0; height: 390px; }
+.email-preview--look { min-height: 0; height: 560px; }
 .dl-wide dt { min-width: 220px; }
 @media (max-width: 900px) { .tester { grid-template-columns: 1fr; } }
 .card + .actions, .card + .actions + p { margin-top: 16px; }
@@ -624,3 +624,8 @@ details.guide p, details.guide li { font-size: 14px; }
 /* Sites: a site's recent changes */
 .action-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
 .action-list__detail { color: var(--ui-muted); overflow-wrap: anywhere; margin-top: 2px; }
+
+/* A file input behind a button: out of sight, still reachable with the keyboard. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+label.btn { position: relative; }
+label.btn:focus-within { box-shadow: 0 0 0 3px var(--ui-focus); }

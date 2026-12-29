@@ -34,6 +34,7 @@
 API routes for ephemeralREST
 Defines all endpoints and their handlers
 """
+import base64
 import logging
 import re
 import pytz
@@ -2607,44 +2608,88 @@ def _resolve_template(name: str) -> dict:
 
 
 _EMAIL_COLORS = ('bg_color', 'panel_color', 'text_color')
+_EMAIL_LOOK = (*_EMAIL_COLORS, 'footer_text')
 
 
-def _email_colors() -> dict:
-    """The colours most emails use, and whether every email uses them."""
+def _email_look() -> dict:
+    """The colours and footer most emails use, whether every email uses them, and the header."""
     from collections import Counter
     used = Counter(
-        tuple(str(t[k]).lower() for k in _EMAIL_COLORS)
+        tuple(str(t[k]).lower() if k in _EMAIL_COLORS else t[k] for k in _EMAIL_LOOK)
         for t in map(_resolve_template, _TEMPLATE_CONTENT_DEFAULTS)
     )
-    colors, _ = used.most_common(1)[0]
-    return {**dict(zip(_EMAIL_COLORS, colors)), 'same': len(used) == 1}
+    look, _ = used.most_common(1)[0]
+    header = db_manager.get_email_header()
+    return {
+        **dict(zip(_EMAIL_LOOK, look)),
+        'same': len(used) == 1,
+        'header': header and {
+            'image': f"data:{header['content_type']};base64,{header['image']}",
+            'image_width': header['image_width'], 'image_height': header['image_height'],
+            'width': header['width'],
+        },
+    }
 
 
-@api.route('/admin/email-colors', methods=['GET'])
-def admin_get_email_colors():
-    """The background, panel and text colours that emails use."""
+@api.route('/admin/email-look', methods=['GET'])
+def admin_get_email_look():
+    """The header image, colours and footer that emails use."""
     user = getattr(g, 'user', None) or {}
     if not user.get('admin'):
         return _error('Admin access required', 403)
-    return jsonify(_email_colors())
+    return jsonify(_email_look())
 
 
-@api.route('/admin/email-colors', methods=['POST'])
-def admin_set_email_colors():
-    """Set the background, panel or text colour of every email at once. Wording isn't touched."""
+@api.route('/admin/email-look', methods=['POST'])
+def admin_set_email_look():
+    """
+    Set the look of every email at once: any of bg_color, panel_color, text_color, footer_text and
+    header. Everything is checked before anything is saved. The rest of the wording isn't touched.
+
+    header: {"image": base64 PNG, JPEG or GIF, "width": pixels} for a new image, {"width": pixels}
+    to resize the one there, or null to take it away.
+    """
+    import email_header
     user = getattr(g, 'user', None) or {}
     if not user.get('admin'):
         return _error('Admin access required', 403)
-    data   = request.get_json(silent=True) or {}
-    colors = {k: data[k] for k in _EMAIL_COLORS if k in data}
-    if not colors:
-        return _error('Give at least one of bg_color, panel_color and text_color', 400)
-    for key, value in colors.items():
-        if not isinstance(value, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    look = {k: data[k] for k in _EMAIL_LOOK if k in data}
+    if not look and 'header' not in data:
+        return _error('Give at least one of bg_color, panel_color, text_color, footer_text and header', 400)
+    for key in _EMAIL_COLORS:
+        if key in look and not (isinstance(look[key], str) and re.fullmatch(r'#[0-9a-fA-F]{6}', look[key])):
             return _error(f'{key} must be a colour like #1a2b3c', 400)
-    for name in _TEMPLATE_CONTENT_DEFAULTS:
-        db_manager.set_email_template(name, colors)
-    return jsonify({'message': 'Every email now uses these colours', **_email_colors()})
+    if 'footer_text' in look and not (isinstance(look['footer_text'], str) and len(look['footer_text']) <= 2000):
+        return _error('The footer must be text, up to 2000 characters', 400)
+
+    header = data.get('header')
+    if header is not None:
+        if not isinstance(header, dict):
+            return _error('header must be an object with an image, or null to take it away', 400)
+        try:
+            if header.get('image') is None:
+                stored = db_manager.get_email_header()
+                if not stored:
+                    return _error('There is no header image to resize. Send one as image.', 400)
+                header = {**stored, 'width': email_header.display_width(header.get('width'), stored['image_width'])}
+            else:
+                raw = email_header.decode(header['image'])
+                kind, width, height = email_header.inspect(raw)
+                header = {'content_type': kind, 'image': base64.b64encode(raw).decode('ascii'),
+                          'image_width': width, 'image_height': height,
+                          'width': email_header.display_width(header.get('width'), width)}
+        except email_header.BadImage as e:
+            return _error(str(e), 400)
+
+    if look:
+        for name in _TEMPLATE_CONTENT_DEFAULTS:
+            db_manager.set_email_template(name, look)
+    if 'header' in data:
+        db_manager.set_email_header(header)
+    return jsonify({'message': 'Every email now has this look', **_email_look()})
 
 
 @api.route('/admin/email-templates/<name>', methods=['GET'])

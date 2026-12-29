@@ -739,7 +739,7 @@ def cmd_verify(args):
     if user:
         print(f"\n  VALID key")
         print(f"  Resolves to: {user['name']} ({user['identifier']})")
-        print(f"  Type:        {user['key_type']}")
+        print(f"  Type:        {(db.get_api_key_by_id(int(user['id'])) or {}).get('key_type', 'user')}")
         print(f"  Admin:       {user['admin']}")
         print(f"  Rate limits: {user['rate_limits']}")
     else:
