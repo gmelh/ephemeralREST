@@ -163,7 +163,7 @@ function EveryEmailLook() {
                 {draft.header && <Button onClick={() => setDraft({ ...draft, header: null })}>Remove</Button>}
               </div>
               <small class="muted">{draft.header
-                ? `This image is ${draft.header.image_width} pixels wide. Shown as wide as the email, it fills the top edge to edge.`
+                ? `This image is ${draft.header.image_width} pixels wide. Close to the email's width, it's a banner against the top and both sides.`
                 : 'PNG, JPEG or GIF, up to 1 MB.'}</small>
             </div>
             <div class="swatch-row">
@@ -213,6 +213,9 @@ function panelShades(panel: string) {
     : { link: '#2E75B6', line: '#e0e0e0', muted: '#888' };
 }
 
+/** From this share of the email's width an image is a banner: against the top and both sides. */
+const BANNER_FROM = 0.75;
+
 /** Same layout as email_service.py's _render_template_html, for the preview. */
 function render(t: EmailTemplate, vars: Record<string, string>, header: EmailHeader | null): string {
   const fill = (s: string) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k]! : m));
@@ -223,17 +226,20 @@ function render(t: EmailTemplate, vars: Record<string, string>, header: EmailHea
   const w = Number(t.content_width) || 600;
   const shades = panelShades(t.panel_color);
   const footer = fill(t.footer_text).split('\n').map((line) => link(esc(line))).join('<br>');
-  let top = '';
+  let top = '', outer = '32px 16px', corners = '6px';
   if (header) {
-    const width = Math.min(header.width, w);
-    const image = `<img src="${header.image}" alt="" width="${width}" style="width:${width}px;max-width:100%;height:auto;border:0;`;
-    top = width === w ? `<tr><td style="padding:0;">${image}display:block;"></td></tr>`
-      : `<tr><td style="padding:28px 32px 0;text-align:${t.header_align};">${image}display:inline-block;"></td></tr>`;
+    const width = Math.min(header.width || 600, w);
+    if (width >= w * BANNER_FROM) {
+      [outer, corners] = ['0 0 32px', '0 0 6px 6px'];
+      top = `<tr><td style="padding:0;font-size:0;line-height:0;"><img src="${header.image}" alt="" width="${w}" style="display:block;width:100%;height:auto;border:0;"></td></tr>`;
+    } else {
+      top = `<tr><td style="padding:28px 32px 0;text-align:${t.header_align};"><img src="${header.image}" alt="" width="${width}" style="display:inline-block;width:${width}px;max-width:100%;height:auto;border:0;"></td></tr>`;
+    }
   }
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:0;background:${t.bg_color};font-family:Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:${t.bg_color};padding:32px 16px;"><tr><td align="center">
-<table width="100%" cellpadding="0" cellspacing="0" style="max-width:${w}px;background:${t.panel_color};border-radius:6px;overflow:hidden;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:${t.bg_color};"><tr><td align="center" style="padding:${outer};">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:${w}px;background:${t.panel_color};border-radius:${corners};overflow:hidden;">
 ${top}<tr><td style="padding:28px 32px 20px;border-bottom:1px solid ${shades.line};text-align:${t.header_align};"><span style="font-size:18px;font-weight:600;color:${t.text_color};">${esc(fill(t.header_text))}</span></td></tr>
 <tr><td style="padding:28px 32px;color:${t.text_color};font-size:14px;line-height:1.6;">${body}</td></tr>
 <tr><td style="padding:16px 32px;background:${t.panel_color};color:${shades.muted};font-size:12px;border-top:1px solid ${shades.line};">${footer}</td></tr>

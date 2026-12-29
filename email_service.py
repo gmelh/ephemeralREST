@@ -511,24 +511,27 @@ ephemeralREST
 
         footer_html = '<br>'.join(_linkify(line) for line in footer_text.split('\n'))
 
-        header_html = ''
+        # A banner goes hard against the top and both sides of the email. A smaller logo sits inside the
+        # panel, which keeps its margin. (The preview in web/src/pages/EmailTemplates.tsx does the same.)
+        header_html, outer_padding, corners = '', '32px 16px', '6px'
         if self.header:
             width = min(int(self.header['width']), content_width)
-            image = (f'<img src="cid:{email_header.CONTENT_ID}" alt="{escape(Config.SITE_NAME or "")}" width="{width}" '
-                     f'style="width:{width}px;max-width:100%;height:auto;border:0;')
-            if width == content_width:  # a banner: edge to edge
-                header_html = f'<tr><td style="padding:0;">{image}display:block;"></td></tr>'
+            image = f'<img src="cid:{email_header.CONTENT_ID}" alt="{escape(Config.SITE_NAME or "")}" '
+            if width >= content_width * email_header.BANNER_FROM:
+                outer_padding, corners = '0 0 32px', '0 0 6px 6px'
+                header_html = (f'<tr><td style="padding:0;font-size:0;line-height:0;">{image}width="{content_width}" '
+                               f'style="display:block;width:100%;height:auto;border:0;"></td></tr>')
             else:
-                header_html = (f'<tr><td style="padding:28px 32px 0;text-align:{header_align};">'
-                               f'{image}display:inline-block;"></td></tr>')
+                header_html = (f'<tr><td style="padding:28px 32px 0;text-align:{header_align};">{image}width="{width}" '
+                               f'style="display:inline-block;width:{width}px;max-width:100%;height:auto;border:0;"></td></tr>')
 
         return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:0;background:{bg_color};font-family:Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:{bg_color};padding:32px 16px;">
-    <tr><td align="center">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:{bg_color};">
+    <tr><td align="center" style="padding:{outer_padding};">
       <table width="{content_width}" cellpadding="0" cellspacing="0"
-             style="max-width:{content_width}px;background:{panel_color};border-radius:6px;overflow:hidden;">
+             style="width:100%;max-width:{content_width}px;background:{panel_color};border-radius:{corners};overflow:hidden;">
         {header_html}
         <tr>
           <td style="padding:28px 32px 20px;border-bottom:1px solid {line_color};text-align:{header_align};">

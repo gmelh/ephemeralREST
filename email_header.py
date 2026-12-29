@@ -17,6 +17,8 @@ from typing import Optional, Tuple
 
 MAX_BYTES = 1024 * 1024
 CONTENT_ID = 'header@ephemeralrest'
+# From this share of the email's width an image is a banner: against the top and both sides.
+BANNER_FROM = 0.75
 EXTENSIONS = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif'}
 
 

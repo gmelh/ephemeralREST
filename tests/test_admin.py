@@ -145,6 +145,22 @@ def test_header_image(client):
     assert post(client, url, {'header': None}, **C).get_json()['header'] is None
 
 
+def test_a_banner_touches_the_top_and_both_sides():
+    from email_service import EmailService
+    service = EmailService.__new__(EmailService)
+    def html(width, content_width=620):
+        service.header = {'width': width}
+        return service._render_template_html({'body_text': 'Hi', 'content_width': content_width})
+    for width in (600, 620, 1200):  # nearly as wide as the email is wide enough
+        banner = html(width)
+        assert 'padding:0 0 32px;' in banner and 'padding:32px 16px' not in banner
+        assert 'width="620" style="display:block;width:100%;' in banner
+    logo = html(150)
+    assert 'padding:32px 16px;' in logo and 'width="150"' in logo and 'padding:28px 32px 0;' in logo
+    service.header = {}
+    assert 'padding:32px 16px;' in service._render_template_html({'body_text': 'Hi'})
+
+
 def test_emails_carry_the_header_image(app, client, monkeypatch):
     import base64, email
     import email_service
