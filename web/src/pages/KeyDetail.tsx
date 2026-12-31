@@ -5,7 +5,7 @@ import { api, type FederatedService, type KeyRecord } from '../api';
 import { config } from '../config';
 import { Link, navigate } from '../router';
 import { useSession } from '../session';
-import { Button, Checkbox, CopyText, Field, Loading, Notice, PageHeader, describe, formatDate, useLoad } from '../ui';
+import { Button, Checkbox, CopyText, Field, KeyStatus, Loading, Notice, PageHeader, describe, formatDate, notSetUp, useLoad } from '../ui';
 
 type KeyWithServices = KeyRecord & { services: string[] };
 type Message = { tone: 'success' | 'error'; text: string } | null;
@@ -72,7 +72,7 @@ export function KeyDetail({ id }: { id: number }) {
                 <h2 class="card__title">Key</h2>
                 <dl class="facts">
                   <div><dt>Prefix</dt><dd class="mono">{k.key_prefix}</dd></div>
-                  <div><dt>Status</dt><dd><span class={`badge ${k.active ? 'badge--on' : 'badge--off'}`}>{k.active ? 'active' : 'disabled'}</span></dd></div>
+                  <div><dt>Status</dt><dd><KeyStatus of={k} /></dd></div>
                   <div><dt>Role</dt><dd>{k.admin ? 'administrator' : 'user'}</dd></div>
                   <div><dt>Created</dt><dd>{formatDate(k.created_at)}</dd></div>
                   <div><dt>Changed</dt><dd>{formatDate(k.updated_at)}</dd></div>
@@ -130,6 +130,18 @@ export function KeyDetail({ id }: { id: number }) {
               </div>
             </div>
             <div>
+              {notSetUp(k) && (
+                <div class="card">
+                  <h2 class="card__title">Invitation</h2>
+                  <p class="muted">They haven't set up this account yet. Sending the invitation again gives them a new link; the last one stops working. To withdraw it, delete the key.</p>
+                  <div class="actions">
+                    <Button busy={busy === 'invite'} onClick={() => void act('invite', async () => {
+                      await api(`/admin/keys/${k.id}/invite`, 'POST');
+                      return `Invitation sent to ${k.identifier}.`;
+                    })}>Send invitation again</Button>
+                  </div>
+                </div>
+              )}
               <div class="card">
                 <h2 class="card__title">New key</h2>
                 <p class="muted">Make a new key for this account. The current one stops working straight away; the new one is emailed to them.</p>
@@ -172,7 +184,7 @@ export function KeyDetail({ id }: { id: number }) {
               )}
               <div class="card">
                 <h2 class="card__title">Status</h2>
-                <p class="muted">{k.active ? 'Disabling stops the key working, and the account logging in, until it is enabled again.' : 'This key is disabled (or its email address was never verified).'}</p>
+                <p class="muted">{k.active ? 'Disabling stops the key working, and the account logging in, until it is enabled again.' : notSetUp(k) ? "This key doesn't work until they've set up the account." : 'This key is disabled.'}</p>
                 <div class="actions">
                   {k.active
                     ? <Button variant="danger" busy={busy === 'status'} disabled={isSelf} onClick={() => void act('status', async () => {

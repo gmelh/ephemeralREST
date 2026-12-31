@@ -216,6 +216,8 @@ def create_app(config_class=Config):
         'api.admin_get_key_output',
         'api.me_output',
         'api.admin_list_keys',
+        'api.admin_invite',
+        'api.admin_invite_again',
         'api.admin_get_key',
         'api.admin_disable_key',
         'api.admin_enable_key',

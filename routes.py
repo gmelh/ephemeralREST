@@ -41,7 +41,7 @@ import pytz
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from flask import Blueprint, request, jsonify, g
-from validators import validate_request, CalculateSchema, AutocompleteSchema, ProgressionSchema, SolarReturnSchema, LunarReturnSchema, ApsideSchema, LunationSchema, NextApsideSchema, EphemerisSchema, EclipseSchema, RegisterSchema, AdminReviewSchema, SaveViewSchema, LoginSchema, Login2FASchema, SetPasswordSchema, SetupSchema, AccountChartSchema, RegisterCompleteSchema, LinkOriginsSchema, EmailDeliverySchema, AdminEmailDeliverySchema, AccountHomeSchema
+from validators import validate_request, CalculateSchema, AutocompleteSchema, ProgressionSchema, SolarReturnSchema, LunarReturnSchema, ApsideSchema, LunationSchema, NextApsideSchema, EphemerisSchema, EclipseSchema, RegisterSchema, InviteSchema, AdminReviewSchema, SaveViewSchema, LoginSchema, Login2FASchema, SetPasswordSchema, SetupSchema, AccountChartSchema, RegisterCompleteSchema, LinkOriginsSchema, EmailDeliverySchema, AdminEmailDeliverySchema, AccountHomeSchema
 from output_config import OutputConfig
 from config import Config
 from email_service import EmailService
@@ -2565,6 +2565,12 @@ _TEMPLATE_CONTENT_DEFAULTS = {
         'body_text':   'Hi {name},\n\nThank you for registering. Click the link below to verify your email address:\n\n{verify_url}\n\nThis link expires in 24 hours.\n\nIf you did not request this, you can safely ignore this email.',
         'footer_text': 'ephemeralREST',
     },
+    'invitation': {
+        'subject':     "You're invited to set up your account",
+        'header_text': "You're Invited",
+        'body_text':   "Hi {name},\n\nAn administrator has invited you to set up an account, which gives you your own API key.\n\nClick the link below to accept and confirm your email address:\n\n{invite_url}\n\nThis link expires in 7 days. After that you'll be emailed a link to choose a password, and then your API key.\n\nIf you weren't expecting this, you can safely ignore this email.",
+        'footer_text': 'ephemeralREST',
+    },
     'key-rotated': {
         'subject':     'Your API key has been rotated',
         'header_text': 'API Key Rotated',
@@ -2620,6 +2626,11 @@ def _resolve_template(name: str) -> dict:
         for k, v in stored.items():
             if k not in ('id', 'name', 'updated_at') and v is not None:
                 defaults[k] = v
+    elif name == 'invitation':
+        # Until it's been changed itself, it looks like the email it stands in for, so it
+        # matches on a server whose emails were styled before there were invitations.
+        like = _resolve_template('registration-verification')
+        defaults.update({k: like[k] for k in _EMAIL_LOOK})
     return defaults
 
 
@@ -2858,6 +2869,104 @@ def admin_get_key(key_id):
     record.pop('key_enc', None)
     record['services'] = db_manager.get_key_services(key_id)
     return jsonify(record)
+
+
+INVITATION_DAYS = 7
+
+
+def _send_invitation(key_record: dict, links=None, via_key_id=None) -> bool:
+    """Email someone the link that starts their account. Their earlier links stop working."""
+    import secrets as _secrets
+    token = _secrets.token_urlsafe(32)
+    key_id, email = key_record['id'], key_record['identifier']
+    db_manager.create_email_verification(api_key_id=key_id, email=email, token=token,
+                                         expiry_hours=INVITATION_DAYS * 24)
+    db_manager.save_token_links(token, links, via_key_id)
+    sent = EmailService().send_invitation(email, key_record.get('name', ''), token,
+                                          template=_resolve_template('invitation'),
+                                          url=_link_url(links, 'verify', token))
+    if sent:
+        db_manager.retire_other_email_verifications(key_id, token)
+    else:
+        db_manager.mark_email_verification_used(token)
+    return sent
+
+
+_NO_EMAIL = "Email isn't set up, so an invitation can't be sent. Set it up on the Email page first."
+
+
+@api.route('/admin/keys', methods=['POST'])
+@validate_request(InviteSchema)
+def admin_invite(validated_data):
+    """
+    Invite someone to have an account. Admin only, and works whatever ALLOW_REGISTRATION says.
+
+    Body: { "name": "...", "email": "..." }
+
+    They're emailed a link, and then do what anyone who registers does: confirm the address, choose
+    a password, and get their key. Until then the account can't be used.
+    """
+    user = getattr(g, 'user', {})
+    if not user.get('admin'):
+        return _error('Admin access required', 403)
+
+    email = validated_data['email'].strip().lower()
+    name  = validated_data['name'].strip()
+    if not name:
+        return _error('Give their name', 400)
+
+    existing = db_manager.get_api_key_by_identifier(email)
+    if existing:
+        if not existing.get('active') and not existing.get('password_hash'):
+            return _error(f"{email} already has an account waiting to be set up. Open it to send the invitation again.", 409)
+        return _error(f'{email} already has an account', 409)
+    if not EmailService().enabled:
+        return _error(_NO_EMAIL, 409)
+
+    from key_crypto import KeyCrypto
+    from config import Config
+    crypto    = KeyCrypto(Config.SECRET_KEY)
+    plaintext = KeyCrypto.generate_key()
+    key_id = db_manager.create_api_key(
+        name=name, identifier=email, key_enc=crypto.encrypt(plaintext), key_prefix=crypto.prefix(plaintext),
+        admin=False, active=False,
+    )
+    if not _send_invitation(db_manager.get_api_key_by_id(key_id)):
+        db_manager.delete_api_key(key_id)
+        return _error("The invitation couldn't be sent, so no account was made. "
+                      "Check the settings on the Email page: a test email from there shows what's wrong.", 502)
+
+    import sites
+    sites.record('invite', 'key', key_id, email)
+    g.audit_done = True
+    logger.info(f"Admin [{user.get('identifier')}] invited '{email}' (key_id={key_id})")
+    return jsonify({'id': key_id, 'email': email, 'message': f'Invitation sent to {email}',
+                    'expires_at': _expires_in(hours=INVITATION_DAYS * 24)}), 201
+
+
+@api.route('/admin/keys/<int:key_id>/invite', methods=['POST'])
+def admin_invite_again(key_id):
+    """Send the invitation again to someone who hasn't set up their account. The earlier link stops
+    working. Also for someone who registered but never confirmed their address. Admin only."""
+    user = getattr(g, 'user', {})
+    if not user.get('admin'):
+        return _error('Admin access required', 403)
+    key_record = db_manager.get_api_key_by_id(key_id)
+    if not key_record or key_record.get('key_type') == 'domain':
+        return _error(f'Key {key_id} not found', 404)
+    if key_record.get('active') or key_record.get('password_hash'):
+        return _error('This account is already set up', 409)
+    if not EmailService().enabled:
+        return _error(_NO_EMAIL, 409)
+    # Someone who signed up in a connected app carries on there.
+    before = db_manager.latest_email_verification_token(key_id)
+    extras = db_manager.get_token_links(before) if before else {'links': None, 'via_key_id': None}
+    if not _send_invitation(key_record, extras['links'], extras['via_key_id']):
+        return _error("The invitation couldn't be sent. Check the settings on the Email page: "
+                      "a test email from there shows what's wrong.", 502)
+    logger.info(f"Admin [{user.get('identifier')}] invited '{key_record['identifier']}' again (key_id={key_id})")
+    return jsonify({'message': f"Invitation sent to {key_record['identifier']}",
+                    'expires_at': _expires_in(hours=INVITATION_DAYS * 24)})
 
 
 def _protect_own_key(user, key_id: int, action: str):

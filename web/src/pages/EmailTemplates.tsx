@@ -12,6 +12,8 @@ export const TEMPLATES: Record<string, TemplateInfo> = {
   'test': { label: 'Test email', description: 'Sent from the Email page to check the mail settings.', vars: {} },
   'registration-verification': { label: 'Verify email address', description: 'Sent when someone registers, with a link to confirm their address.',
     vars: { name: 'Their name', verify_url: 'The verification link (lasts 24 hours)' } },
+  'invitation': { label: 'Invitation', description: 'Sent when an administrator adds someone with New key, with a link to accept.',
+    vars: { name: 'Their name', invite_url: 'The link to accept (lasts 7 days)' } },
   'set-password': { label: 'Set a password', description: 'Sent once an address is verified, with a link to choose a password.',
     vars: { name: 'Their name', set_password_url: 'The link (lasts 24 hours)' } },
   'user-activated': { label: 'Account ready', description: 'Sent when a new account has its password. Contains the API key.',
@@ -27,7 +29,7 @@ export const TEMPLATES: Record<string, TemplateInfo> = {
 };
 
 const SAMPLE: Record<string, string> = {
-  name: 'Alex Example', verify_url: 'https://example.com/verify?t=…', set_password_url: 'https://example.com/set-password?t=…',
+  name: 'Alex Example', verify_url: 'https://example.com/verify?t=…', invite_url: 'https://example.com/verify?t=…', set_password_url: 'https://example.com/set-password?t=…',
   api_key: 'k7Hq…example…P2', code: '482913', expiry_minutes: '10', identifier: 'alex@example.com', date: '3 March 2027',
 };
 

@@ -333,7 +333,7 @@ const ACTIONS: Record<string, string> = {
   create_site: 'Site created', update_site: 'Site changed', rotate_site: 'New site key', delete_site: 'Site removed',
   set_defaults: 'Site defaults changed', set_link_origins: 'Sign-up addresses changed',
   set_email_delivery: 'Email delivery changed', set_account_home: 'Account moved',
-  disable_key: 'Key disabled', enable_key: 'Key enabled', rotate_key: 'Key replaced', delete_key: 'Key deleted',
+  invite: 'Person invited', invite_again: 'Invitation sent again', disable_key: 'Key disabled', enable_key: 'Key enabled', rotate_key: 'Key replaced', delete_key: 'Key deleted',
   set_key_limits: 'Limits changed', set_key_output: 'Output changed', set_key_admin: 'Administrator access changed',
   force_password_reset: 'Password reset required', set_smtp: 'Email settings changed', clear_smtp: 'Email settings removed',
   set_class_limits: 'Class limits changed', set_email_template: 'Email template changed', reset_email_template: 'Email template reset',

@@ -204,6 +204,7 @@ export interface KeyRecord {
   rate_per_day: number | null;
   output_config: Record<string, unknown> | null;
   must_change_password?: boolean | number;
+  has_password: boolean;
   created_at: string;
   updated_at: string;
 }

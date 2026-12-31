@@ -187,7 +187,7 @@ PUBLIC_URL=http://localhost:5000
 # Who may create an account:
 #   true   anyone, from the web app's Register page or a connected app
 #   apps   connected apps only: sign-ups that come with a site's domain key
-#   false  nobody (administrators can still add keys)
+#   false  nobody (administrators can still invite people: New key, on the Keys page)
 ALLOW_REGISTRATION=true
 
 # Signed-in browsers: logged out after this many idle seconds, and after

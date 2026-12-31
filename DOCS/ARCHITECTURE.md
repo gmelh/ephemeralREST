@@ -618,6 +618,7 @@ Every email type (except raw 2FA codes) can be customised via the Email Template
 | Template name | Sent when |
 |---|---|
 | `registration-verification` | User registers — contains `{verify_url}` |
+| `invitation` | Admin invites someone (`POST /admin/keys`) — contains `{invite_url}`. Looks like `registration-verification` until it's changed itself |
 | `set-password` | Email verified — contains `{set_password_url}` |
 | `password-reset-required` | Admin forces reset or user requests forgot-password — contains `{set_password_url}` |
 | `user-activated` | User sets password for first time — contains `{api_key}` |

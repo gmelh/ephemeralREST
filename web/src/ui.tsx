@@ -105,6 +105,15 @@ export function Loading({ result, children }: { result: Loaded<unknown>; childre
 // ---------------------------------------------------------------------------
 // Layout
 
+/** An account that was invited, or registered, and hasn't been set up yet. */
+export const notSetUp = (k: { key_type: string; active: boolean | number; has_password: boolean }) =>
+  k.key_type !== 'domain' && !k.active && !k.has_password;
+
+export function KeyStatus({ of: k }: { of: { key_type: string; active: boolean | number; has_password: boolean } }) {
+  if (notSetUp(k)) return <span class="badge">not set up yet</span>;
+  return <span class={`badge ${k.active ? 'badge--on' : 'badge--off'}`}>{k.active ? 'active' : 'disabled'}</span>;
+}
+
 export function PageHeader({ title, intro, actions }: { title: string; intro?: string; actions?: ComponentChildren }) {
   return (
     <header class="page-header">

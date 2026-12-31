@@ -3133,6 +3133,22 @@ class DatabaseManager:
             row = cursor.fetchone()
             return dict(row) if row else None
 
+    def latest_email_verification_token(self, api_key_id: int) -> Optional[str]:
+        """The last link token an account was given, whether or not it still works."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT token FROM email_verifications WHERE api_key_id = ? ORDER BY id DESC LIMIT 1',
+                           (api_key_id,))
+            row = cursor.fetchone()
+            return dict(row)['token'] if row else None
+
+    def retire_other_email_verifications(self, api_key_id: int, keep_token: str) -> None:
+        """Stop an account's earlier links working, now that it has a newer one."""
+        with self.get_connection() as conn:
+            conn.cursor().execute(
+                'UPDATE email_verifications SET used = 1 WHERE api_key_id = ? AND token <> ? AND used = 0',
+                (api_key_id, keep_token))
+
     def mark_email_verification_used(self, token: str) -> bool:
         """Mark a verification token as used."""
         with self.get_connection() as conn:
@@ -3335,7 +3351,8 @@ class DatabaseManager:
             query = """
                 SELECT id, key_type, name, identifier, key_prefix,
                        admin, active, rate_per_minute, rate_per_hour, rate_per_day,
-                       output_config, must_change_password, created_at, updated_at
+                       output_config, must_change_password, created_at, updated_at,
+                       password_hash IS NOT NULL AS has_password
                 FROM api_keys
             """
             if not include_inactive:
@@ -3346,6 +3363,7 @@ class DatabaseManager:
             result = []
             for r in rows:
                 d = dict(r)
+                d['has_password'] = bool(d['has_password'])
                 if d['output_config']:
                     d['output_config'] = json.loads(d['output_config'])
                 result.append(d)
@@ -3395,6 +3413,10 @@ class DatabaseManager:
             # Account store documents are equally private to the key.
             cursor.execute('DELETE FROM account_documents WHERE key_id = ?', (key_id,))
             cursor.execute('DELETE FROM account_store_seq WHERE key_id = ?', (key_id,))
+            # Links it was emailed, login codes and remembered devices: MySQL refuses the delete
+            # while they're there.
+            for table in ('email_verifications', 'login_2fa_codes', 'trusted_devices'):
+                cursor.execute(f'DELETE FROM {table} WHERE api_key_id = ?', (key_id,))
             cursor.execute('DELETE FROM api_keys WHERE id = ?', (key_id,))
             return cursor.rowcount > 0
 

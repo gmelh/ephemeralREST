@@ -211,6 +211,13 @@ ephemeralREST
 </body></html>"""
         return self._send(to_email, subject, text_body, html_body)
 
+    def send_invitation(self, to_email: str, name: str, token: str, template: dict, url: str = None) -> bool:
+        """Invite someone an administrator is making an account for. The link confirms their
+        address, as in the email people get when they register themselves."""
+        vars = {'name': name, 'invite_url': url or f"{self.portal_url}/verify{self.link_suffix}?t={token}"}
+        return self._send(to_email, self._substitute(template['subject'], vars),
+                          self._substitute(template['body_text'], vars), self._render_template_html(template, vars))
+
     def send_user_key_activated(
             self, to_email: str, name: str, api_key: str, template: dict = None
     ) -> bool:

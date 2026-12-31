@@ -164,7 +164,8 @@ a.brand--link:hover .brand__accent { text-decoration: underline; }
 .app-bar__user > a { max-width: 220px; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 1.5; }
 
 .content { padding: 32px 40px 64px; max-width: 1180px; width: 100%; margin: 0 auto; }
-.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; }
+.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px 32px; margin-bottom: 24px; }
+.page-header > div:first-child { min-width: 0; }
 .page-header h1 { font-size: 24px; letter-spacing: -0.4px; margin-bottom: 4px; }
 
 /* ---- Tables and badges ------------------------------------------------- */
@@ -202,6 +203,9 @@ a.brand--link:hover .brand__accent { text-decoration: underline; }
 
 a.btn { text-decoration: none; color: inherit; }
 a.btn--primary { color: #fff; }
+/* A button's words stay on one line, whatever the screen's scaling does to its width. */
+.page-header__actions .btn, .toolbar .btn, .ui-modal__foot .btn { flex: none; white-space: nowrap; }
+.page-header__actions .btn { padding-inline: 18px; }
 .page-header__actions { display: flex; flex: none; max-width: 100%; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .crumbs { margin-bottom: 10px; font-size: 14px; }
 .crumbs a { text-decoration: none; font-weight: 600; }

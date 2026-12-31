@@ -373,6 +373,12 @@ class RegisterSchema(Schema):
     links = fields.Dict(keys=fields.Str(), values=fields.Str(), load_default=None, allow_none=True)
 
 
+class InviteSchema(Schema):
+    """Schema for POST /admin/keys — an administrator inviting someone."""
+    email = fields.Email(required=True, validate=validate.Length(max=255))
+    name  = fields.Str(required=True, validate=validate.Length(min=1, max=100))
+
+
 class RegisterCompleteSchema(Schema):
     """Schema for POST /register/complete — verify the email and set the password in one step."""
     token    = fields.Str(required=True, validate=validate.Length(min=10, max=255))

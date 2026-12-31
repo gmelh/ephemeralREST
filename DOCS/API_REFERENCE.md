@@ -1521,7 +1521,7 @@ Register for an account. Who can use it depends on the server's `ALLOW_REGISTRAT
 |---|---|
 | `true` (default) | Anyone. No authentication required |
 | `apps` | Only connected apps: the request needs the `X-API-Key` of a site's domain key. The web app's **Create an account** link goes away |
-| `false` | Nobody. Administrators can still add keys |
+| `false` | Nobody. Administrators can still invite people, with **New key** on the Keys page |
 
 Otherwise the answer is `403`. Existing accounts aren't affected, and a sign-up that has already had its email can still be finished.
 
@@ -1875,6 +1875,8 @@ admin address. Without `ADMIN_URL`, administration answers at any address, as be
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/admin/keys` | List all keys |
+| `POST` | `/admin/keys` | Invite someone: `{"name": "...", "email": "..."}`. They're emailed a link, then confirm their address, choose a password and get their key. Works whatever `ALLOW_REGISTRATION` says |
+| `POST` | `/admin/keys/<id>/invite` | Send the invitation again. The earlier link stops working |
 | `GET` | `/admin/keys/<id>` | Key detail |
 | `DELETE` | `/admin/keys/<id>` | Delete a key |
 | `POST` | `/admin/keys/<id>/disable` | Disable a key |
